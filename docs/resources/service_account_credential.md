@@ -42,7 +42,6 @@ resource "aws_secretsmanager_secret_version" "lucidity_ci" {
 ### Optional
 
 - `expires_at` (String) When the credential stops working, as an RFC 3339 timestamp (e.g. `2027-01-04T00:00:00Z`); must be in the future. Defaults to 90 days after creation.
-- `tenant_id` (String) Lucidity tenant ID (e.g. lucidity_tenant.<name>.tenant_id) to act on, sent as the X-tenant header. Overrides the provider's tenant_id; leave unset to use it. Needed when authenticating as a service account with roles on several tenants.
 
 ### Read-Only
 

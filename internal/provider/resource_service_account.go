@@ -45,7 +45,6 @@ type serviceAccountModel struct {
 	Enabled     types.Bool   `tfsdk:"enabled"`
 	Permissions types.Map    `tfsdk:"permissions"`
 	CreatedAt   types.String `tfsdk:"created_at"`
-	TenantID    types.String `tfsdk:"tenant_id"`
 }
 
 var rolesSetType = types.SetType{ElemType: types.StringType}
@@ -100,7 +99,7 @@ func (r *serviceAccountResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"permissions": schema.MapAttribute{
 				Optional:    true,
 				ElementType: rolesSetType,
-				Description: "Roles per tenant: keys are Lucidity tenant IDs (e.g. lucidity_tenant.<name>.tenant_id), values are role names (`Viewer`, `Editor`; see the lucidity_roles data source). " +
+				Description: "Roles per tenant: keys are tenant IDs, matched exactly (lucidity_tenant.<name>.tenant_id, or a tenant_id from the lucidity_tenants data source, e.g. `acme_123456789012`), values are role names (`Viewer`, `Editor`; see the lucidity_roles data source). " +
 					"This is the complete set: a tenant left out has no access. Leave unset for a service account with no tenant roles; removing it from an existing service account switches its role mapping off (Lucidity keeps the roles stored, but they grant nothing).",
 				Validators: []validator.Map{
 					mapvalidator.SizeAtLeast(1),
@@ -112,7 +111,6 @@ func (r *serviceAccountResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Description:   "When the service account was created (RFC 3339).",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
-			"tenant_id": tenantIDResourceAttribute(),
 		},
 	}
 }
@@ -213,7 +211,6 @@ func (r *serviceAccountResource) Create(ctx context.Context, req resource.Create
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	ctx = withTenant(ctx, plan.TenantID)
 	name := plan.Name.ValueString()
 	tenantRoles, diags := permissionsFromModel(ctx, plan.Permissions)
 	resp.Diagnostics.Append(diags...)
@@ -301,7 +298,6 @@ func keepPlanned(m *serviceAccountModel, plan serviceAccountModel) {
 	m.Description = plan.Description
 	m.Enabled = plan.Enabled
 	m.Permissions = plan.Permissions
-	m.TenantID = plan.TenantID
 }
 
 func (r *serviceAccountResource) findByName(ctx context.Context, name string) (client.ServiceAccount, bool) {
@@ -318,7 +314,6 @@ func (r *serviceAccountResource) Read(ctx context.Context, req resource.ReadRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	ctx = withTenant(ctx, state.TenantID)
 	id := state.ID.ValueString()
 
 	sa, err := r.client.GetServiceAccount(ctx, id)
@@ -363,7 +358,6 @@ func (r *serviceAccountResource) Update(ctx context.Context, req resource.Update
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	ctx = withTenant(ctx, plan.TenantID)
 	id := state.ID.ValueString()
 
 	var u client.ServiceAccountUpdate
@@ -439,7 +433,7 @@ func (r *serviceAccountResource) Delete(ctx context.Context, req resource.Delete
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.DeleteServiceAccount(withTenant(ctx, state.TenantID), state.ID.ValueString()); err != nil && !isNotFound(err) {
+	if err := r.client.DeleteServiceAccount(ctx, state.ID.ValueString()); err != nil && !isNotFound(err) {
 		serviceAccountError(&resp.Diagnostics, "Unable to delete Lucidity service account", err)
 	}
 }

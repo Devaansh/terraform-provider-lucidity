@@ -19,7 +19,8 @@ resource "lucidity_service_account" "ci" {
   name        = "ci-deploy-bot"
   description = "GitHub Actions deploy pipeline"
 
-  # Roles per tenant. This is the complete set: a tenant left out has no access.
+  # Roles per tenant (one tenant per onboarded AWS account), keyed by
+  # tenant ID. This is the complete set: a tenant left out has no access.
   permissions = {
     (lucidity_tenant.prod.tenant_id) = ["Viewer", "Editor"]
     (lucidity_tenant.dev.tenant_id)  = ["Viewer"]
@@ -43,8 +44,7 @@ resource "lucidity_service_account" "ci" {
 
 - `description` (String) What the service account is for, up to 1000 characters.
 - `enabled` (Boolean) Defaults to true. false stops new access tokens without deleting the service account or its credentials; tokens already issued keep working until they expire (up to 15 minutes). Credentials can't be created while it's false.
-- `permissions` (Map of Set of String) Roles per tenant: keys are Lucidity tenant IDs (e.g. lucidity_tenant.<name>.tenant_id), values are role names (`Viewer`, `Editor`; see the lucidity_roles data source). This is the complete set: a tenant left out has no access. Leave unset for a service account with no tenant roles; removing it from an existing service account switches its role mapping off (Lucidity keeps the roles stored, but they grant nothing).
-- `tenant_id` (String) Lucidity tenant ID (e.g. lucidity_tenant.<name>.tenant_id) to act on, sent as the X-tenant header. Overrides the provider's tenant_id; leave unset to use it. Needed when authenticating as a service account with roles on several tenants.
+- `permissions` (Map of Set of String) Roles per tenant: keys are tenant IDs, matched exactly (lucidity_tenant.<name>.tenant_id, or a tenant_id from the lucidity_tenants data source, e.g. `acme_123456789012`), values are role names (`Viewer`, `Editor`; see the lucidity_roles data source). This is the complete set: a tenant left out has no access. Leave unset for a service account with no tenant roles; removing it from an existing service account switches its role mapping off (Lucidity keeps the roles stored, but they grant nothing).
 
 ### Read-Only
 

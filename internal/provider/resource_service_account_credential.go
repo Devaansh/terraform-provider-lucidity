@@ -43,7 +43,6 @@ type serviceAccountCredentialModel struct {
 	ClientID         types.String `tfsdk:"client_id"`
 	ClientSecret     types.String `tfsdk:"client_secret"`
 	CreatedAt        types.String `tfsdk:"created_at"`
-	TenantID         types.String `tfsdk:"tenant_id"`
 }
 
 func (r *serviceAccountCredentialResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -102,7 +101,6 @@ func (r *serviceAccountCredentialResource) Schema(_ context.Context, _ resource.
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
-			"tenant_id":  tenantIDResourceAttribute(),
 			"token_id":   computed("Lucidity's ID for the credential."),
 			"client_id":  computed("The client ID, for the provider's client_id setting or LUCIDITY_CLIENT_ID."),
 			"created_at": computed("When the credential was created (RFC 3339)."),
@@ -156,7 +154,6 @@ func (r *serviceAccountCredentialResource) Create(ctx context.Context, req resou
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	ctx = withTenant(ctx, plan.TenantID)
 	saID, name := plan.ServiceAccountID.ValueString(), plan.Name.ValueString()
 	expiresAt := ""
 	if !plan.ExpiresAt.IsUnknown() && !plan.ExpiresAt.IsNull() {
@@ -237,7 +234,6 @@ func (r *serviceAccountCredentialResource) Read(ctx context.Context, req resourc
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	ctx = withTenant(ctx, state.TenantID)
 	saID, tokenID := state.ServiceAccountID.ValueString(), state.TokenID.ValueString()
 
 	creds, err := r.client.ListServiceAccountCredentials(ctx, saID)
@@ -316,7 +312,7 @@ func (r *serviceAccountCredentialResource) Delete(ctx context.Context, req resou
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.client.RevokeServiceAccountCredential(withTenant(ctx, state.TenantID), state.ServiceAccountID.ValueString(), state.TokenID.ValueString())
+	err := r.client.RevokeServiceAccountCredential(ctx, state.ServiceAccountID.ValueString(), state.TokenID.ValueString())
 	if err != nil && !isNotFound(err) {
 		serviceAccountError(&resp.Diagnostics, "Unable to revoke Lucidity service account credential", err)
 	}

@@ -13,13 +13,20 @@ import (
 )
 
 // tenant_id: the Lucidity tenant a resource's or data source's API calls act
-// on, sent as the X-tenant header. It overrides the provider's tenant_id;
-// unset, the provider's applies (and with neither, no header is sent).
+// on, sent as the X-tenant header. A tenant is one onboarded AWS account
+// (Azure: subscription) under the caller's Lucidity account; its ID is the
+// tenantId from GET /v1/tenants, "<account name>_<cloud account ID>"
+// (lucidity_tenant.<name>.tenant_id). Service accounts hold roles per
+// tenant, so their calls name one.
+//
+// It's set per resource/data source only, never on the provider: one
+// workspace can act on several tenants. Unset, no header is sent.
 //
 // It only selects the tenant context of the calls, so changing it never
 // replaces anything: the next apply just stores the new value.
-const tenantIDDescription = "Lucidity tenant ID (e.g. lucidity_tenant.<name>.tenant_id) to act on, sent as the X-tenant header. " +
-	"Overrides the provider's tenant_id; leave unset to use it. Needed when authenticating as a service account with roles on several tenants."
+const tenantIDDescription = "Lucidity tenant ID to act on, sent as the X-tenant header: lucidity_tenant.<name>.tenant_id, or a tenant_id from the lucidity_tenants data source " +
+	"(`<Lucidity account name>_<cloud account ID>`, e.g. `acme_123456789012`). Matched exactly. " +
+	"Set it when the provider authenticates as a service account, whose roles are granted per tenant. Unset: no X-tenant header is sent."
 
 func tenantIDResourceAttribute() rschema.StringAttribute {
 	return rschema.StringAttribute{

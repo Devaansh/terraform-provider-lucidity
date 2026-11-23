@@ -102,30 +102,28 @@ and never writes the credentials or tokens to state or logs.
 
 **Choosing the tenant (`tenant_id`, sent as `X-tenant`)**
 
-Service accounts hold roles per tenant, so Lucidity needs to know which
-tenant a call acts on. Set the Lucidity tenant ID once in the provider
-block, and override it on any resource or data source (except
-`lucidity_tenant`) that should act on another tenant:
+A tenant is one onboarded AWS account under your Lucidity account. Its ID
+is `<Lucidity account name>_<AWS account ID>` (e.g. `acme_123456789012`):
+`lucidity_tenant.<name>.tenant_id`, or a `tenant_id` from the
+`lucidity_tenants` data source. Service accounts hold roles per tenant, so
+when the provider authenticates as a service account, each resource and
+data source names the tenant its calls act on:
 
 ```hcl
-provider "lucidity" {
-  # ...
-  tenant_id = "lucidity-prod" # default for every call
-}
-
-resource "lucidity_scaling_policy" "perf" {
-  tenant_id = "lucidity-perf" # this resource's calls act on lucidity-perf
+resource "lucidity_scaling_policy" "prod" {
+  tenant_id = lucidity_tenant.prod.tenant_id # sent as X-tenant, matched exactly
   # ...
 }
 ```
 
-- The value is a Lucidity tenant ID, e.g. `lucidity_tenant.<name>.tenant_id`
-  or one from the `lucidity_tenants` data source.
-- Unset everywhere: no `X-tenant` header is sent, exactly as before.
+- Set per resource and data source only; there's no provider-wide default,
+  because one workspace can act on several tenants.
+- Not on `lucidity_tenant`, `lucidity_service_account` or
+  `lucidity_service_account_credential`: those need an admin user's refresh
+  token, which acts on the whole Lucidity account.
+- Unset: no `X-tenant` header is sent, exactly as before.
 - Changing a resource's `tenant_id` never replaces it; the next apply just
   records the new value.
-- A service account with roles on several tenants can also use one
-  provider alias per tenant.
 
 **Getting a user refresh token**
 
@@ -665,8 +663,8 @@ Source: [docs/api/revamp/service-accounts/Service Accounts API.pdf](docs/api/rev
 | Credential create after a 5xx | Not described | Not retried (the secret would be lost); the error lists active credentials with that name to revoke |
 | Reading one credential | No get-one endpoint | Found in the service account's list |
 | `enabled` in the permissions `PUT` | The role mapping's own switch (`false` keeps the roles but they don't apply), separate from the service account's `enabled` | Sends `true` when setting roles. Removing `permissions` sends the current roles with `false` instead of an empty map (which may be rejected). A mapping switched off reads as no roles; if that happened outside Terraform, with a warning |
-| Tenant IDs in `tenantRoleMap` | "Tenant IDs from your account" | Takes `lucidity_tenant.<name>.tenant_id` (to be confirmed live) |
-| `X-tenant` header | Step 5: "call APIs with Bearer and `X-tenant`"; the value is a tenant ID | Sent from `tenant_id` (provider default, overridable per resource and data source); not sent when unset |
+| Tenant IDs in `tenantRoleMap` and `X-tenant` | "Tenant IDs from your account". The examples use `lucidity-e2e` / `lucidity-perf`, which look like account names but are tenant IDs in Lucidity's test environment. A real tenant ID is `<Lucidity account name>_<cloud account ID>`, e.g. `acme_123456789012` | Takes the `tenantId` from `GET /v1/tenants` (`lucidity_tenant.<name>.tenant_id`), matched exactly (engineering, 2026-11-23) |
+| `X-tenant` header | Step 5: "call APIs with Bearer and `X-tenant`"; the value is a tenant ID | Sent from a resource's or data source's own `tenant_id` (a `tenantId` from `GET /v1/tenants`); not sent when unset. Not on the service-account resources (admin-only calls). Whether human tokens ever need it is unconfirmed |
 | Base URL | `https://api.lucidity.dev`; every endpoint is also served at `/external/api/v1/service-accounts/...` | Unchanged deployment table (the auth docs use `dash-back.lucidity.dev`) |
 
 ## Future planned improvements

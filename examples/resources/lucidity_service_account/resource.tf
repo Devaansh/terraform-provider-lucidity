@@ -4,7 +4,8 @@ resource "lucidity_service_account" "ci" {
   name        = "ci-deploy-bot"
   description = "GitHub Actions deploy pipeline"
 
-  # Roles per tenant. This is the complete set: a tenant left out has no access.
+  # Roles per tenant (one tenant per onboarded AWS account), keyed by
+  # tenant ID. This is the complete set: a tenant left out has no access.
   permissions = {
     (lucidity_tenant.prod.tenant_id) = ["Viewer", "Editor"]
     (lucidity_tenant.dev.tenant_id)  = ["Viewer"]

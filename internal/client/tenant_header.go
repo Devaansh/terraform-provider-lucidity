@@ -4,14 +4,19 @@ import "context"
 
 // headerTenant carries the Lucidity tenant a call acts on. Service accounts
 // hold roles per tenant, and Lucidity's docs say to call APIs with the
-// Bearer token "and X-tenant". The value is a Lucidity tenant ID (as in
-// GET /v1/tenants), e.g. "lucidity-e2e".
+// Bearer token "and X-tenant". The value is a tenantId as GET /v1/tenants
+// returns it: one per onboarded AWS account (Azure: subscription), formed
+// "<Lucidity account name>_<cloud account ID>", e.g.
+// "lucidity-e2e_123456789012". Engineering: matched exactly.
+//
+// There's deliberately no client-wide default: one workspace can act on
+// several tenants, so each resource or data source names its own.
 const headerTenant = "X-tenant"
 
 type tenantKey struct{}
 
-// WithTenant returns a context whose calls send this tenant ID as X-tenant,
-// overriding the client's default. An empty tenantID leaves ctx unchanged.
+// WithTenant returns a context whose calls send this tenant as X-tenant.
+// An empty tenantID leaves ctx unchanged (no header is sent).
 func WithTenant(ctx context.Context, tenantID string) context.Context {
 	if tenantID == "" {
 		return ctx
@@ -19,17 +24,8 @@ func WithTenant(ctx context.Context, tenantID string) context.Context {
 	return context.WithValue(ctx, tenantKey{}, tenantID)
 }
 
-// WithDefaultTenant sets the X-tenant value for calls whose context names
-// no tenant (the provider's tenant_id setting).
-func WithDefaultTenant(tenantID string) Option {
-	return func(c *Client) { c.defaultTenant = tenantID }
-}
-
-// tenantFor picks the X-tenant value for a call: the context's, else the
-// client default, else "" (header not sent).
-func (c *Client) tenantFor(ctx context.Context) string {
-	if t, ok := ctx.Value(tenantKey{}).(string); ok && t != "" {
-		return t
-	}
-	return c.defaultTenant
+// tenantFor returns the X-tenant value for a call, or "" (header not sent).
+func tenantFor(ctx context.Context) string {
+	t, _ := ctx.Value(tenantKey{}).(string)
+	return t
 }

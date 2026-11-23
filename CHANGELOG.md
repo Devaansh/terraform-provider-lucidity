@@ -41,11 +41,11 @@ _Author: Swapnesh Kumar._
   (secret stored in state, marked sensitive). Expired or revoked
   credentials are removed on refresh and recreated on the next apply.
 - `lucidity_service_accounts` data source.
-- `tenant_id` (optional) in the provider block and on every resource and
-  data source except `lucidity_tenant`: the Lucidity tenant a call acts on,
-  sent as the `X-tenant` header. A resource's value overrides the
-  provider's; unset everywhere, no header is sent (no change for existing
-  configurations).
+- `tenant_id` (optional) on `lucidity_scaling_policy`,
+  `lucidity_scaling_policy_attachment` and every data source: the Lucidity
+  tenant the calls act on, sent as the `X-tenant` header. Needed when
+  authenticating as a service account; unset, no header is sent (no change
+  for existing configurations).
 
 ### Changed
 

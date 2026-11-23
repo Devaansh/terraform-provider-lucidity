@@ -216,7 +216,7 @@ var saPermsType = tftypes.Map{ElementType: saRolesType}
 func serviceAccountType() tftypes.Object {
 	return tftypes.Object{AttributeTypes: map[string]tftypes.Type{
 		"id": tftypes.String, "name": tftypes.String, "description": tftypes.String,
-		"enabled": tftypes.Bool, "permissions": saPermsType, "created_at": tftypes.String, "tenant_id": tftypes.String,
+		"enabled": tftypes.Bool, "permissions": saPermsType, "created_at": tftypes.String,
 	}}
 }
 
@@ -240,7 +240,6 @@ func serviceAccountValue(overrides map[string]tftypes.Value) tftypes.Value {
 		"id": tftypes.NewValue(tftypes.String, tftypes.UnknownValue), "name": strVal("ci-bot"),
 		"description": tftypes.NewValue(tftypes.String, nil), "enabled": tftypes.NewValue(tftypes.Bool, true),
 		"permissions": permsVal(nil), "created_at": tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
-		"tenant_id": tftypes.NewValue(tftypes.String, nil),
 	}
 	for k, o := range overrides {
 		v[k] = o
@@ -437,7 +436,7 @@ func TestServiceAccountCreate_403ExplainsAdminToken(t *testing.T) {
 func credentialType() tftypes.Object {
 	return tftypes.Object{AttributeTypes: map[string]tftypes.Type{
 		"id": tftypes.String, "service_account_id": tftypes.String, "name": tftypes.String, "expires_at": tftypes.String,
-		"token_id": tftypes.String, "client_id": tftypes.String, "client_secret": tftypes.String, "created_at": tftypes.String, "tenant_id": tftypes.String,
+		"token_id": tftypes.String, "client_id": tftypes.String, "client_secret": tftypes.String, "created_at": tftypes.String,
 	}}
 }
 
@@ -446,7 +445,6 @@ func credentialValue(overrides map[string]tftypes.Value) tftypes.Value {
 	v := map[string]tftypes.Value{
 		"id": unknown, "service_account_id": strVal("sa-1"), "name": strVal("ci-key"), "expires_at": unknown,
 		"token_id": unknown, "client_id": unknown, "client_secret": unknown, "created_at": unknown,
-		"tenant_id": tftypes.NewValue(tftypes.String, nil),
 	}
 	for k, o := range overrides {
 		v[k] = o
@@ -655,44 +653,29 @@ func hasSensitiveSecret(attrs []*tfprotov6.SchemaAttribute) bool {
 	return false
 }
 
-// A resource's tenant_id reaches every call as X-tenant; changing only
-// tenant_id is a no-op apply (no API write, no replacement).
-func TestServiceAccount_TenantIDSentAsHeader(t *testing.T) {
+// Service accounts are managed with an admin's token, which acts on the
+// whole Lucidity account, so these resources have no tenant_id and never
+// send X-tenant.
+func TestServiceAccount_NoTenantHeader(t *testing.T) {
 	c, m := newMockSAServer(t)
 	r := &serviceAccountResource{client: c}
-	sch := schemaOf(t, r)
-	ctx := context.Background()
+	for _, a := range []resource.Resource{r, &serviceAccountCredentialResource{client: c}} {
+		var sr resource.SchemaResponse
+		a.Schema(context.Background(), resource.SchemaRequest{}, &sr)
+		if _, ok := sr.Schema.Attributes["tenant_id"]; ok {
+			t.Fatalf("%T must not have tenant_id", a)
+		}
+	}
 
 	resp := createSA(t, r, serviceAccountValue(map[string]tftypes.Value{
-		"tenant_id": strVal("lucidity-perf"), "permissions": permsVal(map[string][]string{"lucidity-perf": {"Viewer"}}),
+		"permissions": permsVal(map[string][]string{"lucidity-perf": {"Viewer"}}),
 	}))
 	if resp.Diagnostics.HasError() || len(m.tenants) == 0 {
 		t.Fatalf("Create: %+v", resp.Diagnostics)
 	}
 	for i, tnt := range m.tenants {
-		if tnt != "lucidity-perf" {
-			t.Fatalf("call %d (%s) sent X-tenant %q, want lucidity-perf", i, m.calls[i], tnt)
+		if tnt != "" {
+			t.Fatalf("call %d (%s) sent X-tenant %q, want none", i, m.calls[i], tnt)
 		}
-	}
-
-	m.calls, m.tenants = nil, nil
-	var st serviceAccountModel
-	resp.State.Get(ctx, &st)
-	plan := serviceAccountValue(map[string]tftypes.Value{
-		"id": strVal(st.ID.ValueString()), "created_at": strVal(st.CreatedAt.ValueString()),
-		"tenant_id": strVal("lucidity-e2e"), "permissions": permsVal(map[string][]string{"lucidity-perf": {"Viewer"}}),
-	})
-	var upd resource.UpdateResponse
-	upd.State = tfsdk.State{Schema: sch}
-	r.Update(ctx, resource.UpdateRequest{Plan: tfsdk.Plan{Raw: plan, Schema: sch}, State: resp.State}, &upd)
-	var us serviceAccountModel
-	upd.State.Get(ctx, &us)
-	if upd.Diagnostics.HasError() || len(m.calls) != 0 || us.TenantID.ValueString() != "lucidity-e2e" {
-		t.Fatalf("tenant_id-only change must not call the API: %+v, calls %v, state tenant %q", upd.Diagnostics, m.calls, us.TenantID.ValueString())
-	}
-
-	read := readSA(t, r, upd.State)
-	if read.Diagnostics.HasError() || m.tenants[len(m.tenants)-1] != "lucidity-e2e" {
-		t.Fatalf("Read must use the new tenant_id, got %v", m.tenants)
 	}
 }

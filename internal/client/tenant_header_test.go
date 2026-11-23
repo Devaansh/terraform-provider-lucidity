@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// X-tenant: the call's own tenant wins over the client default; with
-// neither, the header isn't sent at all (so nothing changes for configs
-// that don't set tenant_id).
+// X-tenant comes only from the call's context: unset (or empty), the header
+// isn't sent at all, so nothing changes for configs without tenant_id.
 func TestXTenantHeader(t *testing.T) {
 	var got []string
 	mux := http.NewServeMux()
@@ -21,7 +20,7 @@ func TestXTenantHeader(t *testing.T) {
 		}
 		writeEnvelope(w, http.StatusOK, true, []any{}, nil, "r")
 	})
-	c, srv := newTenantTestClient(t, mux)
+	c, _ := newTenantTestClient(t, mux)
 	ctx := context.Background()
 
 	if _, err := c.ListServiceAccounts(ctx); err != nil {
@@ -30,18 +29,11 @@ func TestXTenantHeader(t *testing.T) {
 	if _, err := c.ListServiceAccounts(WithTenant(ctx, "lucidity-perf")); err != nil {
 		t.Fatal(err)
 	}
-	withDefault := NewClient(srv.URL, Credentials{RefreshToken: "r"}, WithHTTPClient(srv.Client()), WithDefaultTenant("lucidity-e2e"))
-	if _, err := withDefault.ListServiceAccounts(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := withDefault.ListServiceAccounts(WithTenant(ctx, "lucidity-perf")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := withDefault.ListServiceAccounts(WithTenant(ctx, "")); err != nil {
+	if _, err := c.ListServiceAccounts(WithTenant(ctx, "")); err != nil {
 		t.Fatal(err)
 	}
 
-	want := []string{"<absent>", "lucidity-perf", "lucidity-e2e", "lucidity-perf", "lucidity-e2e"}
+	want := []string{"<absent>", "lucidity-perf", "<absent>"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

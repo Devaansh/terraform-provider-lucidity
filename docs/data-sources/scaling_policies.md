@@ -25,7 +25,7 @@ output "policy_ids_by_name" {
 
 ### Optional
 
-- `tenant_id` (String) Lucidity tenant ID (e.g. lucidity_tenant.<name>.tenant_id) to act on, sent as the X-tenant header. Overrides the provider's tenant_id; leave unset to use it. Needed when authenticating as a service account with roles on several tenants.
+- `tenant_id` (String) Lucidity tenant ID to act on, sent as the X-tenant header: lucidity_tenant.<name>.tenant_id, or a tenant_id from the lucidity_tenants data source (`<Lucidity account name>_<cloud account ID>`, e.g. `acme_123456789012`). Matched exactly. Set it when the provider authenticates as a service account, whose roles are granted per tenant. Unset: no X-tenant header is sent.
 
 ### Read-Only
 
