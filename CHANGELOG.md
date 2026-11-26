@@ -9,6 +9,109 @@ once it reaches a stable release cadence.
 
 ## [Unreleased]
 
+_Author: Swapnesh Kumar._
+
+### Added
+
+- Service account authentication: `client_id` (or `LUCIDITY_CLIENT_ID`) plus
+  one of `client_secret`, `client_secret_file`, `client_secret_command` (or
+  `LUCIDITY_CLIENT_SECRET`). Use either a refresh token or service account
+  credentials, never both; mixing them fails at validate time, and both
+  types set only in the environment is an error.
+- `lucidity_scaling_policy` resource (create, read, update, delete, import)
+  on the revamped `/autoscaler/v1/scaling-policies` API, with `capacity`
+  (desired utilization, DiskPool size, min/max buffer) and `performance`
+  (min/max disk size, provisioned IOPS and throughput) settings. Only
+  `name` and `capacity.desired_utilization_percent` are required; drift is
+  detected on every setting. Inconsistent limits (e.g. a minimum above its
+  maximum) fail at plan time. The Default policy (id 0) can't be managed.
+- `lucidity_scaling_policy_attachment` resource: attaches a policy to one
+  instance (AWS, Azure, GCP), given as `instance_identifier = { ... }`;
+  destroy detaches. Each refresh checks the
+  instance's actual policy via `POST /autoscaler/v1/instances`, so a detach
+  or policy change made outside Terraform is detected and re-attached on
+  the next apply, and imports are verified.
+- `lucidity_scaling_policies` data source (the Default policy first), and
+  `lucidity_scaling_policy` data source: one policy with the running
+  instances it's attached to (`id = "0"`: instances on the Default policy).
+- `lucidity_users` data source (filters `email`, `role`, `status`; follows
+  every page) and `lucidity_roles` data source, on the revamped User
+  Management API (`GET /v1/users`, `GET /v1/roles`).
+- `lucidity_instance_onboarding` resource on the Autoscaler Onboarding API
+  (`/autoscaler/v1/instances/onboardings`): onboards mount points of one
+  VM. Apply returns once the job is scheduled (`wait_for_completion` and
+  `wait_for_ready` opt into waiting, within `timeouts`); progress and
+  failures show on refresh and are never re-submitted automatically.
+  Destroy only removes it from state (no offboarding API); mount points can
+  be added, not removed. Idempotency keys make retries safe; mount points
+  already onboarded are adopted. Import by instance.
+- `lucidity_instance` data source: agent health and each mount point's
+  status (onboarded, reboot-based) for one VM.
+- `lucidity_user` resource on the User Lifecycle API
+  (`/v1/users/{userId}`): invite by email, roles on every cloud account
+  (`roles`) or per cloud account (`role_assignments`), or account admin;
+  roles updatable in place, drift detected. Destroy deactivates and then
+  deletes the user (permanent: the email can't be invited again). A name
+  change or revoking admin fails at plan, as the API can't do either.
+  Import by user ID or email. `lucidity_users` gains `user_id`.
+- `lucidity_service_account` resource (create, read, update, delete,
+  import): name, description, `enabled` and tenant roles (`permissions`),
+  all updatable in place, on the revamped Service Account API
+  (`/v1/service-accounts`). Needs an account admin's refresh token.
+- `lucidity_service_account_credential` resource: a client ID and secret
+  (secret stored in state, marked sensitive). Expired or revoked
+  credentials are removed on refresh and recreated on the next apply.
+- `lucidity_service_accounts` data source.
+- `tenant_id` (optional) on `lucidity_scaling_policy`,
+  `lucidity_scaling_policy_attachment` and every data source: the Lucidity
+  tenant the calls act on, sent as the `X-tenant` header. Needed when
+  authenticating as a service account; unset, no header is sent (no change
+  for existing configurations).
+
+### Changed
+
+- `lucidity_tenant`: `cloud_entity_information.cloud_provider` is optional
+  and defaults to `AWS`, the only value the tenant API accepts. Configs that
+  set it keep working.
+- Provider: `lucidity_dashboard_account_name` is optional. No Lucidity API
+  takes it or can check it against the credentials, so it has no effect;
+  configs that set it keep working.
+- **Breaking:** `lucidity_tenant` is AWS-only. `cloud_provider` accepts
+  `AWS` only, and `terraform import` accepts `AWS/<account-id>` only.
+  Lucidity's tenant API (legacy and revamped) has never supported Azure or
+  GCP, so these paths could not work; they return when Lucidity adds
+  `/v1/tenants/azure` and `/v1/tenants/gcp`. `lucidity_tenants` still lists
+  tenants of every cloud.
+- Authentication moved to the revamped token endpoint
+  `POST /v1/oauth2/token` (was `/external/api/v1/auth/user-token/refresh`).
+  The token response is read from the standard envelope (a bare
+  `{"accessToken": ...}` is still accepted). Existing refresh tokens keep
+  working.
+- API calls now send `Authorization: Bearer <token>` (was the raw token).
+  `X-Authtype: lucidity_access_token` is still sent alongside for now.
+- A 401 now says which credential type was rejected (refresh token or
+  service account), with the causes the token endpoint documents.
+- AWS tenants use the revamped Tenant Linking API: `POST /v1/tenants/aws/onboard`,
+  `PATCH /v1/tenants/aws`, `PUT /v1/tenants/aws/deboard` (account ID at the
+  top level of the body), and `GET /v1/tenants` for listing. The provider
+  no longer calls the legacy tenant endpoints.
+- Refresh reads a tenant with `GET /v1/tenants/{tenantId}` when `tenant_id`
+  is known, instead of listing every tenant; a 404 removes it from state.
+- Onboard reports missing IAM permissions (revamped 400) as an actionable
+  error, and recognises the revamped "already deboarded" conflict.
+- Error `details` from the enveloped error body are shown.
+- Responses without the `{success,data,error,requestId}` envelope are now
+  decoded directly, and flat `{code,message,details}` error bodies are
+  parsed (code, message and details shown) instead of reported as
+  `UNKNOWN`. The refresh-token and temporary buffer API docs specify these
+  shapes; enveloped responses behave as before.
+
+### Removed
+
+- `azure_service_principal_id` and `azure_directory_id` from
+  `lucidity_tenant`'s `cloud_entity_information` (no Lucidity API accepts
+  them). Remove them from your configuration if set.
+
 ## [0.1.7] - 2026-10-10
 
 _Author: Devaansh Goenka._
