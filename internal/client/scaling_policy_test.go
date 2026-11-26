@@ -11,39 +11,76 @@ import (
 func TestListScalingPolicies(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc(scalingPoliciesPath, func(w http.ResponseWriter, r *http.Request) {
-		writeEnvelope(w, http.StatusOK, true, []map[string]any{{
-			"id": 33, "name": "prod-db-volumes", "minBufferInGb": 30, "maxBufferInGb": 300, "idealUtilizationPercent": 80,
-			"maxFsSizeInGb": 2000, "attachedInstanceCount": 4, "minDiskSkuSize": 8, "maxDiskSkuSize": 64,
-		}}, nil, "r")
+		writeEnvelope(w, http.StatusOK, true, []map[string]any{
+			{"id": 0, "name": "Default", "attachedInstanceCount": 22, "policy": map[string]any{
+				"capacity":    map[string]any{"desiredUtilisationPercentage": 75, "maxDiskPoolSizeGiB": nil, "minBufferSizeGiB": 20, "maxBufferSizeGiB": 250},
+				"performance": map[string]any{"minDiskSizeGiB": nil, "maxDiskSizeGiB": nil, "provisionedIops": nil, "provisionedThroughput": nil},
+			}},
+			{"id": 33, "name": "prod-db-volumes", "attachedInstanceCount": 4, "policy": map[string]any{
+				"capacity":    map[string]any{"desiredUtilisationPercentage": 80, "maxDiskPoolSizeGiB": 2000, "minBufferSizeGiB": 30, "maxBufferSizeGiB": 300},
+				"performance": map[string]any{"minDiskSizeGiB": 8, "maxDiskSizeGiB": 64, "provisionedIops": 3000, "provisionedThroughput": nil},
+			}},
+		}, nil, "r")
 	})
 	c, _ := newTenantTestClient(t, mux)
 
 	got, err := c.ListScalingPolicies(context.Background())
-	if err != nil || len(got) != 1 || got[0].ID != 33 || got[0].Name != "prod-db-volumes" || got[0].MaxDiskSkuSize != 64 || got[0].AttachedInstanceCount != 4 {
+	if err != nil || len(got) != 2 {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+	if d := got[0]; d.ID != DefaultScalingPolicyID || d.Policy.Capacity.MaxDiskPoolSizeGiB != nil || !d.Policy.Performance.IsEmpty() {
+		t.Fatalf("Default policy: nulls must decode as unset, got %+v", d)
+	}
+	p := got[1]
+	if p.ID != 33 || *p.Policy.Capacity.MaxBufferSizeGiB != 300 || *p.Policy.Performance.MaxDiskSizeGiB != 64 ||
+		*p.Policy.Performance.ProvisionedIops != 3000 || p.Policy.Performance.ProvisionedThroughput != nil || p.AttachedInstanceCount != 4 {
+		t.Fatalf("got %+v", p)
 	}
 	if p, ok := FindScalingPolicyByName(got, "prod-db-volumes"); !ok || p.ID != 33 {
 		t.Fatalf("FindScalingPolicyByName: %+v %v", p, ok)
 	}
 }
 
-// PUT resets omitted fields to 0, so every field must be sent, zeros too.
-func TestUpdateScalingPolicy_SendsAllFields(t *testing.T) {
+// Unset settings are left out of the body (PUT clears them; the API applies
+// its default for maxBufferSizeGiB), and an empty performance is omitted.
+func TestUpdateScalingPolicy_SendsOnlySetFields(t *testing.T) {
+	var body string
 	mux := http.NewServeMux()
 	mux.HandleFunc(scalingPoliciesPath+"/33", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
 			t.Fatalf("got method %s, want PUT", r.Method)
 		}
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if len(body) != 7 || body["minDiskSkuSize"] != float64(0) {
-			t.Fatalf("got body %v, want all 7 fields including zeros", body)
-		}
+		var raw json.RawMessage
+		_ = json.NewDecoder(r.Body).Decode(&raw)
+		body = string(raw)
 		writeEnvelope(w, http.StatusOK, true, map[string]any{"id": 33, "name": "n"}, nil, "r")
 	})
 	c, _ := newTenantTestClient(t, mux)
-	if _, err := c.UpdateScalingPolicy(context.Background(), 33, ScalingPolicySettings{Name: "n", MinBufferInGb: 1, IdealUtilizationPercent: 50, MaxFsSizeInGb: 10}); err != nil {
+	min := int64(30)
+	if _, err := c.UpdateScalingPolicy(context.Background(), 33, ScalingPolicySettings{Name: "n", Policy: ScalingPolicyConfig{
+		Capacity: ScalingPolicyCapacity{DesiredUtilisationPercentage: 80, MinBufferSizeGiB: &min},
+	}}); err != nil {
 		t.Fatalf("UpdateScalingPolicy: %v", err)
+	}
+	if want := `{"name":"n","policy":{"capacity":{"desiredUtilisationPercentage":80,"minBufferSizeGiB":30}}}`; body != want {
+		t.Fatalf("got body %s, want %s", body, want)
+	}
+}
+
+func TestGetScalingPolicy_AttachedInstances(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc(scalingPoliciesPath+"/0", func(w http.ResponseWriter, r *http.Request) {
+		writeEnvelope(w, http.StatusOK, true, map[string]any{"id": 0, "name": "Default", "attachedInstanceCount": 3,
+			"policy": map[string]any{"capacity": map[string]any{"desiredUtilisationPercentage": 75}},
+			"attachedInstances": []map[string]any{
+				{"cloudProvider": "AWS", "cloudProviderAccountId": "123456789012", "instanceId": "i-1"},
+				{"cloudProvider": "AZURE", "cloudProviderAccountId": "sub", "resourceGroup": "rg", "instanceId": "vm"},
+			}}, nil, "r")
+	})
+	c, _ := newTenantTestClient(t, mux)
+	p, err := c.GetScalingPolicy(context.Background(), DefaultScalingPolicyID)
+	if err != nil || len(p.AttachedInstances) != 2 || p.AttachedInstances[1].ResourceGroup != "rg" || p.AttachedInstanceCount != 3 {
+		t.Fatalf("got %+v, %v", p, err)
 	}
 }
 

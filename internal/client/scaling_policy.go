@@ -10,26 +10,60 @@ import (
 // (revamped; replaces /public/v1/scaling-policies).
 const scalingPoliciesPath = "/autoscaler/v1/scaling-policies"
 
-// ScalingPolicySettings are a scaling policy's seven user-set fields. Create
-// requires all seven; Update (PUT) replaces them and resets any omitted
-// field to 0, so callers must always send every field.
+// DefaultScalingPolicyID is the account's Default policy: set by Lucidity,
+// applied to every managed VM without another policy. It can be read but
+// not changed, deleted, attached or detached.
+const DefaultScalingPolicyID int64 = 0
+
+// ScalingPolicyCapacity is policy.capacity. Only the desired utilisation is
+// required; every other field is optional and unset (null) when nil.
+// MaxBufferSizeGiB defaults to 250 when omitted (an account-level limit).
+type ScalingPolicyCapacity struct {
+	DesiredUtilisationPercentage int64  `json:"desiredUtilisationPercentage"`
+	MaxDiskPoolSizeGiB           *int64 `json:"maxDiskPoolSizeGiB,omitempty"`
+	MinBufferSizeGiB             *int64 `json:"minBufferSizeGiB,omitempty"`
+	MaxBufferSizeGiB             *int64 `json:"maxBufferSizeGiB,omitempty"`
+}
+
+// ScalingPolicyPerformance is policy.performance: disk size (SKU) bounds and
+// provisioned performance. All optional.
+type ScalingPolicyPerformance struct {
+	MinDiskSizeGiB        *int64 `json:"minDiskSizeGiB,omitempty"`
+	MaxDiskSizeGiB        *int64 `json:"maxDiskSizeGiB,omitempty"`
+	ProvisionedIops       *int64 `json:"provisionedIops,omitempty"`
+	ProvisionedThroughput *int64 `json:"provisionedThroughput,omitempty"` // MB/s
+}
+
+// IsEmpty reports whether no performance field is set.
+func (p *ScalingPolicyPerformance) IsEmpty() bool {
+	return p == nil || (p.MinDiskSizeGiB == nil && p.MaxDiskSizeGiB == nil && p.ProvisionedIops == nil && p.ProvisionedThroughput == nil)
+}
+
+// ScalingPolicyConfig is the policy object.
+type ScalingPolicyConfig struct {
+	Capacity    ScalingPolicyCapacity     `json:"capacity"`
+	Performance *ScalingPolicyPerformance `json:"performance,omitempty"`
+}
+
+// ScalingPolicySettings is the body of create and update. PUT replaces the
+// whole policy: an optional field left out is cleared (and
+// maxBufferSizeGiB goes back to 250), so callers send every set field.
 type ScalingPolicySettings struct {
-	Name                    string `json:"name"`
-	MinBufferInGb           int64  `json:"minBufferInGb"`
-	MaxBufferInGb           int64  `json:"maxBufferInGb"`
-	IdealUtilizationPercent int64  `json:"idealUtilizationPercent"`
-	MaxFsSizeInGb           int64  `json:"maxFsSizeInGb"`
-	MinDiskSkuSize          int64  `json:"minDiskSkuSize"`
-	MaxDiskSkuSize          int64  `json:"maxDiskSkuSize"`
+	Name   string              `json:"name"`
+	Policy ScalingPolicyConfig `json:"policy"`
 }
 
 // ScalingPolicy is a policy as the API returns it.
 type ScalingPolicy struct {
 	ID int64 `json:"id"`
 	ScalingPolicySettings
-	// AttachedInstanceCount is how many instances use the policy. The API
-	// exposes only this count, not which instances.
+	// AttachedInstanceCount counts running instances on the policy.
 	AttachedInstanceCount int64 `json:"attachedInstanceCount"`
+	// AttachedInstances is returned by GET /{id} only. It leaves out
+	// stopped instances (also from the count) and some it can't identify
+	// (Azure scale sets, instances without a resource group or a matching
+	// tenant), so it can be shorter than the count.
+	AttachedInstances []PolicyInstanceIdentifier `json:"attachedInstances,omitempty"`
 }
 
 // PolicyInstanceIdentifier identifies an instance to attach or detach.
@@ -59,9 +93,7 @@ func (c *Client) ListScalingPolicies(ctx context.Context) ([]ScalingPolicy, erro
 	return out, nil
 }
 
-// CreateScalingPolicy creates a policy. The create response doesn't echo
-// minDiskSkuSize, maxDiskSkuSize or attachedInstanceCount (they read 0), so
-// call GetScalingPolicy for the stored values.
+// CreateScalingPolicy creates a policy.
 //
 // DoNoRetry5xx: a 5xx doesn't prove the policy wasn't created, and a blind
 // retry would then fail with a misleading name CONFLICT. The caller looks
@@ -84,7 +116,7 @@ func (c *Client) GetScalingPolicy(ctx context.Context, id int64) (*ScalingPolicy
 	return &out, nil
 }
 
-// UpdateScalingPolicy replaces all of a policy's settings.
+// UpdateScalingPolicy replaces the whole policy (see ScalingPolicySettings).
 func (c *Client) UpdateScalingPolicy(ctx context.Context, id int64, settings ScalingPolicySettings) (*ScalingPolicy, error) {
 	var out ScalingPolicy
 	if err := c.Do(ctx, http.MethodPut, scalingPolicyPath(id), settings, &out); err != nil {

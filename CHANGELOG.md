@@ -19,17 +19,21 @@ _Author: Swapnesh Kumar._
   credentials, never both; mixing them fails at validate time, and both
   types set only in the environment is an error.
 - `lucidity_scaling_policy` resource (create, read, update, delete, import)
-  on the revamped `/autoscaler/v1/scaling-policies` API; drift is detected
-  on every setting. A minimum above its maximum (`min_buffer_in_gb` /
-  `max_buffer_in_gb`, `min_disk_sku_size` / `max_disk_sku_size`) fails at
-  plan time.
+  on the revamped `/autoscaler/v1/scaling-policies` API, with `capacity`
+  (desired utilization, DiskPool size, min/max buffer) and `performance`
+  (min/max disk size, provisioned IOPS and throughput) settings. Only
+  `name` and `capacity.desired_utilization_percent` are required; drift is
+  detected on every setting. Inconsistent limits (e.g. a minimum above its
+  maximum) fail at plan time. The Default policy (id 0) can't be managed.
 - `lucidity_scaling_policy_attachment` resource: attaches a policy to one
   instance (AWS, Azure, GCP), given as `instance_identifier = { ... }`;
   destroy detaches. Each refresh checks the
   instance's actual policy via `POST /autoscaler/v1/instances`, so a detach
   or policy change made outside Terraform is detected and re-attached on
   the next apply, and imports are verified.
-- `lucidity_scaling_policies` data source.
+- `lucidity_scaling_policies` data source (the Default policy first), and
+  `lucidity_scaling_policy` data source: one policy with the running
+  instances it's attached to (`id = "0"`: instances on the Default policy).
 - `lucidity_users` data source (filters `email`, `role`, `status`; follows
   every page) and `lucidity_roles` data source, on the revamped User
   Management API (`GET /v1/users`, `GET /v1/roles`).

@@ -492,26 +492,41 @@ Full schema reference: [docs/resources/tenant.md](docs/resources/tenant.md), [do
 
 ## Lucidity Scaling Policy Management
 
-Scaling policies set the buffer and size limits Lucidity applies to an
-instance's disks. Three objects:
+Scaling policies set the capacity (buffer, DiskPool size) and performance
+(disk size, provisioned IOPS and throughput) Lucidity applies to an
+instance's disks. Four objects:
 
-- `lucidity_scaling_policy`: the policy itself. Every setting is updatable
-  in place, and drift on any setting is detected.
+- `lucidity_scaling_policy`: the policy itself, with `capacity` and
+  `performance` settings as in the dashboard. Only `name` and
+  `capacity.desired_utilization_percent` are required. Every setting is
+  updatable in place, and drift on any setting is detected.
 - `lucidity_scaling_policy_attachment`: attaches a policy to **one**
-  instance; destroying it detaches; drift is detected on refresh. A policy can be attached to many
-  instances: use one attachment per instance, so each team can attach its
-  own instances from its own configuration.
-- `lucidity_scaling_policies` (data source): lists every policy.
+  instance; destroying it detaches (the instance goes back to the Default
+  policy); drift is detected on refresh. Use one attachment per instance,
+  so each team can attach its own instances from its own configuration.
+- `lucidity_scaling_policies` (data source): lists every policy, the
+  Default policy first.
+- `lucidity_scaling_policy` (data source): one policy and the running
+  instances it's attached to. `id = "0"` is the Default policy, so its
+  `attached_instances` are the instances with no custom policy.
 
 ```hcl
 resource "lucidity_scaling_policy" "db" {
-  name                      = "prod-db-volumes"
-  min_buffer_in_gb          = 30
-  max_buffer_in_gb          = 300
-  ideal_utilization_percent = 80
-  max_fs_size_in_gb         = 2000
-  min_disk_sku_size         = 8
-  max_disk_sku_size         = 64
+  name = "prod-db-volumes"
+
+  capacity = {
+    desired_utilization_percent = 80
+    max_disk_pool_size_gib      = 2000
+    min_buffer_size_gib         = 30
+    max_buffer_size_gib         = 300
+  }
+
+  performance = {
+    min_disk_size_gib           = 8
+    max_disk_size_gib           = 64
+    provisioned_iops            = 3000
+    provisioned_throughput_mbps = 125
+  }
 }
 
 resource "lucidity_scaling_policy_attachment" "orders_db" {
@@ -524,10 +539,15 @@ resource "lucidity_scaling_policy_attachment" "orders_db" {
 }
 ```
 
+The **Default policy** (id `0`) is set by Lucidity and can't be changed,
+deleted, imported or attached; read it with the `lucidity_scaling_policy`
+data source.
+
 ### API documentation notes (scaling policies)
 
-Source: [docs/api/revamp/scaling-policies/scaling-policies-api.pdf](docs/api/revamp/scaling-policies/scaling-policies-api.pdf)
-(`/autoscaler/v1/scaling-policies`).
+Source: the Autoscaler Scaling Policies API page
+([docs/api/revamp/scaling-policies/scaling-policies-api.pdf](docs/api/revamp/scaling-policies/scaling-policies-api.pdf),
+`/autoscaler/v1/scaling-policies`).
 
 **How attachments are checked.** On every refresh, the provider asks the
 Instances API ([docs/api/revamp/scaling-policies/instances-api.pdf](docs/api/revamp/scaling-policies/instances-api.pdf),
@@ -541,15 +561,25 @@ Instances API ([docs/api/revamp/scaling-policies/instances-api.pdf](docs/api/rev
 - **Import** is verified the same way: importing an attachment that doesn't
   exist fails.
 
+The policy's own `attachedInstances` isn't used for this: it leaves out
+stopped instances, which would make an attachment vanish whenever its
+instance stops.
+
 | Topic | API docs | This provider |
 |---|---|---|
-| Create response | Doesn't echo `minDiskSkuSize`, `maxDiskSkuSize`, `attachedInstanceCount` (reads 0) | Reads the policy back with `GET /{id}` after create |
-| Update (`PUT`) | Omitted `maxBufferInGb` / disk SKU sizes reset to 0 | Always sends all seven settings |
+| Required settings | Only `name` and `policy.capacity.desiredUtilisationPercentage` | Same; everything else optional |
+| Unset settings | Omitted or `null`; returned as `null` | Left out of the request; `null` in state (no `performance` block when none is set) |
+| `maxBufferSizeGiB` | Defaults to 250 when omitted | Optional and computed: unset (or removed from the configuration) means Lucidity's default |
+| Update (`PUT`) | Replaces the whole policy; omitted fields are cleared | Always sends every set value |
+| Lower and upper limits (20 GiB min buffer, 250 GiB max buffer, 65536 GiB max disk) | Account-level settings, defaults shown | Not checked by the provider (they can differ per account); Lucidity's error is shown |
+| Relations | min buffer ≤ max buffer; DiskPool > min buffer and ≥ max buffer; min disk ≤ max disk | Checked at plan time |
+| `provisionedIops`, `provisionedThroughput` | `> 0`; MB/s for throughput; no other rule documented | `provisioned_iops`, `provisioned_throughput_mbps`; how they relate to disk sizes or each other is unconfirmed |
 | Names | Unique per account (`409 CONFLICT`) | The error names the existing policy's ID and how to import it; a create that fails with a 5xx is recovered by looking the name up |
-| Delete with attachments | Not described | Deletes as asked; what happens to attached instances is unconfirmed |
-| Attaching an instance that already has another policy | Not described | Unconfirmed |
-| Field ranges | `idealUtilizationPercent` 1–100; other ranges not documented | Checks 1–100, and that the other numbers aren't negative |
-| `X-Authtype` | Optional here | Sent anyway (other modules need it) |
+| Default policy (id 0) | Readable; `PUT`, `DELETE`, attach, detach return 400 | Rejected at plan (attachment `policy_id`) or import, with an explanation; readable via the data source |
+| `attachedInstances` (`GET /{id}`) | Running instances only; some counted but not listed (Azure VMSS, no resource group, unmatched tenant) | Exposed by the `lucidity_scaling_policy` data source with the same caveats |
+| Delete | 409 when a live temporary buffer restores this policy, or the policy belongs to a temporary buffer that isn't ACTIVE yet; also says an active buffer's policy is revoked instead | 409 shown with what to do; the two statements in the doc are unreconciled |
+| Attach / detach | 1–500 instances per call | One instance per attachment resource |
+| `X-Authtype` | Optional; if sent, `lucidity_access_token`, `auth0` or `mcp` | Sends `lucidity_access_token` |
 
 ## Lucidity User Management
 

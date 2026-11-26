@@ -3,12 +3,12 @@
 page_title: "lucidity_scaling_policies Data Source - lucidity"
 subcategory: ""
 description: |-
-  Lists every scaling policy in the caller's Lucidity account.
+  Lists every scaling policy in the caller's Lucidity account. The first is always the Default policy (id 0), which applies to every managed instance without another policy.
 ---
 
 # lucidity_scaling_policies (Data Source)
 
-Lists every scaling policy in the caller's Lucidity account.
+Lists every scaling policy in the caller's Lucidity account. The first is always the Default policy (id 0), which applies to every managed instance without another policy.
 
 ## Example Usage
 
@@ -29,19 +29,36 @@ output "policy_ids_by_name" {
 
 ### Read-Only
 
-- `policies` (Attributes List) Every scaling policy in the account. (see [below for nested schema](#nestedatt--policies))
+- `policies` (Attributes List) Every scaling policy in the account, the Default policy first. (see [below for nested schema](#nestedatt--policies))
 
 <a id="nestedatt--policies"></a>
 ### Nested Schema for `policies`
 
 Read-Only:
 
-- `attached_instance_count` (Number) How many instances the policy is attached to.
-- `id` (String) Lucidity's numeric ID for the policy.
-- `ideal_utilization_percent` (Number) Target disk utilization, percent.
-- `max_buffer_in_gb` (Number) Maximum buffer, in GB.
-- `max_disk_sku_size` (Number) Maximum disk SKU size.
-- `max_fs_size_in_gb` (Number) Maximum file system size, in GB.
-- `min_buffer_in_gb` (Number) Minimum buffer, in GB.
-- `min_disk_sku_size` (Number) Minimum disk SKU size.
+- `attached_instance_count` (Number) How many running instances use the policy (stopped instances aren't counted).
+- `capacity` (Attributes) Buffer and size settings. Unset settings are null. (see [below for nested schema](#nestedatt--policies--capacity))
+- `id` (String) Lucidity's numeric ID for the policy. 0 is the Default policy.
 - `name` (String) Policy name.
+- `performance` (Attributes) Disk size and provisioned performance. Unset settings are null. (see [below for nested schema](#nestedatt--policies--performance))
+
+<a id="nestedatt--policies--capacity"></a>
+### Nested Schema for `policies.capacity`
+
+Read-Only:
+
+- `desired_utilization_percent` (Number) Target disk utilization, 1 to 100 percent. Actual usage may vary by about 5%.
+- `max_buffer_size_gib` (Number) Maximum free space (buffer) to keep, in GiB. Lucidity's minimum is 250 by default (an account-level limit). Unset: Lucidity's default (250), also after removing it from the configuration.
+- `max_disk_pool_size_gib` (Number) Maximum DiskPool size, in GiB. Must be greater than min_buffer_size_gib and at least max_buffer_size_gib. Unset: no cap.
+- `min_buffer_size_gib` (Number) Minimum free space (buffer) to keep, in GiB. At most max_buffer_size_gib; Lucidity's minimum is 20 by default (an account-level limit).
+
+
+<a id="nestedatt--policies--performance"></a>
+### Nested Schema for `policies.performance`
+
+Read-Only:
+
+- `max_disk_size_gib` (Number) Largest disk (SKU) size Lucidity uses, in GiB. Lucidity's maximum is 65536 by default (an account-level limit).
+- `min_disk_size_gib` (Number) Smallest disk (SKU) size Lucidity uses, in GiB. At most max_disk_size_gib.
+- `provisioned_iops` (Number) Provisioned IOPS for the disks Lucidity creates.
+- `provisioned_throughput_mbps` (Number) Provisioned throughput for the disks Lucidity creates, in MB/s.
