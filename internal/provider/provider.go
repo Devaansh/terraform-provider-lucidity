@@ -132,8 +132,12 @@ func (p *LucidityProvider) Schema(_ context.Context, _ provider.SchemaRequest, r
 				},
 			},
 			"lucidity_dashboard_account_name": schema.StringAttribute{
-				Required:    true,
-				Description: "The Lucidity dashboard account the credentials (refresh token or service account) are expected to belong to. Intended to catch a wrong-account refresh token before any tenant operation runs; the provider cannot yet cross-validate this against the token itself (no Lucidity endpoint currently exposes which account a token belongs to), so today this is recorded but not enforced.",
+				// Optional: no Lucidity API takes it or can check it against the
+				// token, so requiring it added a value with no effect. Kept so
+				// existing configs that set it still work; it becomes a real
+				// check if Lucidity ever exposes the token's account.
+				Optional:    true,
+				Description: "Optional and not used yet. The Lucidity dashboard account the credentials are expected to belong to. No Lucidity API currently reveals which account a token belongs to, so the provider cannot check it; it is accepted so a future release can verify it without a configuration change.",
 			},
 		},
 	}

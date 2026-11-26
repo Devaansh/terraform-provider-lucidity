@@ -112,9 +112,16 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"cloud_entity_information": schema.SingleNestedBlock{
 				Description: "Cloud account identity and access details.",
 				Attributes: map[string]schema.Attribute{
+					// Optional with a default: the tenant endpoints are AWS-specific
+					// (/v1/tenants/aws/...) and take no cloud provider field, so
+					// requiring it only added a line every config had to repeat.
+					// Kept as an attribute so existing configs that set it still work
+					// and Azure/GCP can be added later without a schema break.
 					"cloud_provider": schema.StringAttribute{
-						Required:    true,
-						Description: "Must be AWS: Lucidity's tenant API supports AWS accounts only for now. AZURE and GCP will be accepted once Lucidity supports them.",
+						Optional:    true,
+						Computed:    true,
+						Default:     stringdefault.StaticString("AWS"),
+						Description: "Defaults to AWS, the only value accepted for now: Lucidity's tenant API supports AWS accounts only. AZURE and GCP will be accepted once Lucidity supports them.",
 						Validators: []validator.String{
 							stringvalidator.OneOf("AWS"),
 						},
@@ -245,8 +252,9 @@ func (r *tenantResource) ValidateConfig(ctx context.Context, req resource.Valida
 		return
 	}
 
+	// Unset means AWS (the schema default), so the AWS checks apply then too.
 	cloudProvider := cfg.CloudEntityInformation.CloudProvider
-	if cloudProvider.IsUnknown() || cloudProvider.IsNull() || cloudProvider.ValueString() != "AWS" {
+	if cloudProvider.IsUnknown() || (!cloudProvider.IsNull() && cloudProvider.ValueString() != "AWS") {
 		return
 	}
 

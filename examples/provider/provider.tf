@@ -8,8 +8,7 @@ terraform {
 
 # Authenticate as a user, with a refresh token generated in the dashboard.
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://www.web.lucidity.dev/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
 
   # The refresh token itself is best supplied via refresh_token_file,
   # refresh_token_command, or the LUCIDITY_REFRESH_TOKEN environment
@@ -19,9 +18,8 @@ provider "lucidity" {
 # Or authenticate as a service account (recommended for automation). The
 # client secret is shown only once, when the credential is created.
 provider "lucidity" {
-  alias                           = "service_account"
-  lucidity_dashboard_url          = "https://www.web.lucidity.dev/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
+  alias                  = "service_account"
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
 
   client_id             = "svc-abc123"
   client_secret_command = "aws secretsmanager get-secret-value --secret-id lucidity/client-secret --query SecretString --output text"

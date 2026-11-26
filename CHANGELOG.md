@@ -49,6 +49,12 @@ _Author: Swapnesh Kumar._
 
 ### Changed
 
+- `lucidity_tenant`: `cloud_entity_information.cloud_provider` is optional
+  and defaults to `AWS`, the only value the tenant API accepts. Configs that
+  set it keep working.
+- Provider: `lucidity_dashboard_account_name` is optional. No Lucidity API
+  takes it or can check it against the credentials, so it has no effect;
+  configs that set it keep working.
 - **Breaking:** `lucidity_tenant` is AWS-only. `cloud_provider` accepts
   `AWS` only, and `terraform import` accepts `AWS/<account-id>` only.
   Lucidity's tenant API (legacy and revamped) has never supported Azure or

@@ -313,3 +313,28 @@ func TestProviderRPC_Configure_SucceedsWithServiceAccount(t *testing.T) {
 		t.Fatalf("expected no error diagnostic, got: %+v", resp.Diagnostics)
 	}
 }
+
+// lucidity_dashboard_account_name is optional: nothing in the API takes or
+// checks it.
+func TestProviderRPC_Configure_SucceedsWithoutAccountName(t *testing.T) {
+	srv := newTestProviderServer(t)
+	cfg := configValue(t, map[string]tftypes.Value{
+		"refresh_token":          strVal("dummy-token"),
+		"lucidity_dashboard_url": strVal(testLucidityDashboardURL),
+	})
+
+	vresp, err := srv.ValidateProviderConfig(context.Background(), &tfprotov6.ValidateProviderConfigRequest{Config: cfg})
+	if err != nil {
+		t.Fatalf("ValidateProviderConfig: %v", err)
+	}
+	if hasErrorDiagnostic(vresp.Diagnostics) {
+		t.Fatalf("expected no validate error without lucidity_dashboard_account_name, got: %+v", vresp.Diagnostics)
+	}
+	resp, err := srv.ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: cfg})
+	if err != nil {
+		t.Fatalf("ConfigureProvider: %v", err)
+	}
+	if hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatalf("expected no configure error without lucidity_dashboard_account_name, got: %+v", resp.Diagnostics)
+	}
+}

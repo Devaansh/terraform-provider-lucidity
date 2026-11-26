@@ -490,3 +490,81 @@ func TestTenantResourceRPC_PlanResourceChange_NullStateProductListAndOrgRootAreA
 		t.Fatalf("expected no forced replace after import, got: %+v", resp.RequiresReplace)
 	}
 }
+
+func TestTenantResourceRPC_ValidateConfig_AcceptsUnsetCloudProvider(t *testing.T) {
+	srv := newTestProviderServer(t)
+	resp, err := srv.ValidateResourceConfig(context.Background(), &tfprotov6.ValidateResourceConfigRequest{
+		TypeName: tenantResourceTypeName,
+		Config:   tenantConfigValue(t, nil, map[string]tftypes.Value{"cloud_provider": tftypes.NewValue(tftypes.String, nil)}),
+	})
+	if err != nil {
+		t.Fatalf("ValidateResourceConfig: %v", err)
+	}
+	if hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatalf("cloud_provider is optional (defaults to AWS); got: %+v", resp.Diagnostics)
+	}
+}
+
+// Unset cloud_provider means AWS, so the AWS-only required fields are still
+// enforced rather than skipped.
+func TestTenantResourceRPC_ValidateConfig_UnsetCloudProviderStillRequiresAWSFields(t *testing.T) {
+	srv := newTestProviderServer(t)
+	resp, err := srv.ValidateResourceConfig(context.Background(), &tfprotov6.ValidateResourceConfigRequest{
+		TypeName: tenantResourceTypeName,
+		Config: tenantConfigValue(t, nil, map[string]tftypes.Value{
+			"cloud_provider":    tftypes.NewValue(tftypes.String, nil),
+			"aws_iam_role_name": tftypes.NewValue(tftypes.String, nil),
+		}),
+	})
+	if err != nil {
+		t.Fatalf("ValidateResourceConfig: %v", err)
+	}
+	if !hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatal("expected the missing aws_iam_role_name to be reported with cloud_provider unset")
+	}
+}
+
+func TestTenantResourceRPC_PlanResourceChange_CloudProviderDefaultsToAWS(t *testing.T) {
+	srv := newTestProviderServer(t)
+	objType := tenantConfigType()
+	cfg := tenantFullValue(nil, map[string]tftypes.Value{"cloud_provider": tftypes.NewValue(tftypes.String, nil)})
+	priorDV, err := tfprotov6.NewDynamicValue(objType, tftypes.NewValue(objType, nil))
+	if err != nil {
+		t.Fatalf("NewDynamicValue(prior): %v", err)
+	}
+	cfgDV, err := tfprotov6.NewDynamicValue(objType, cfg)
+	if err != nil {
+		t.Fatalf("NewDynamicValue(config): %v", err)
+	}
+	resp, err := srv.PlanResourceChange(context.Background(), &tfprotov6.PlanResourceChangeRequest{
+		TypeName:         tenantResourceTypeName,
+		PriorState:       &priorDV,
+		ProposedNewState: &cfgDV,
+		Config:           &cfgDV,
+	})
+	if err != nil {
+		t.Fatalf("PlanResourceChange: %v", err)
+	}
+	if hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatalf("expected no error, got: %+v", resp.Diagnostics)
+	}
+	planned, err := resp.PlannedState.Unmarshal(objType)
+	if err != nil {
+		t.Fatalf("Unmarshal planned state: %v", err)
+	}
+	var top map[string]tftypes.Value
+	if err := planned.As(&top); err != nil {
+		t.Fatalf("planned state: %v", err)
+	}
+	var cei map[string]tftypes.Value
+	if err := top["cloud_entity_information"].As(&cei); err != nil {
+		t.Fatalf("cloud_entity_information: %v", err)
+	}
+	var got string
+	if err := cei["cloud_provider"].As(&got); err != nil {
+		t.Fatalf("cloud_provider: %v", err)
+	}
+	if got != "AWS" {
+		t.Fatalf("planned cloud_provider = %q, want AWS", got)
+	}
+}

@@ -22,8 +22,7 @@ terraform {
 
 # Authenticate as a user, with a refresh token generated in the dashboard.
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://www.web.lucidity.dev/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
 
   # The refresh token itself is best supplied via refresh_token_file,
   # refresh_token_command, or the LUCIDITY_REFRESH_TOKEN environment
@@ -33,9 +32,8 @@ provider "lucidity" {
 # Or authenticate as a service account (recommended for automation). The
 # client secret is shown only once, when the credential is created.
 provider "lucidity" {
-  alias                           = "service_account"
-  lucidity_dashboard_url          = "https://www.web.lucidity.dev/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
+  alias                  = "service_account"
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
 
   client_id             = "svc-abc123"
   client_secret_command = "aws secretsmanager get-secret-value --secret-id lucidity/client-secret --query SecretString --output text"
@@ -50,7 +48,6 @@ provider "lucidity" {
 
 ### Required
 
-- `lucidity_dashboard_account_name` (String) The Lucidity dashboard account the credentials (refresh token or service account) are expected to belong to. Intended to catch a wrong-account refresh token before any tenant operation runs; the provider cannot yet cross-validate this against the token itself (no Lucidity endpoint currently exposes which account a token belongs to), so today this is recorded but not enforced.
 - `lucidity_dashboard_url` (String) The URL you use to log in to the Lucidity dashboard. Determines the API base URL the provider talks to — there is no separate base-URL setting. Must be exactly one of: https://www.web.lucidity.dev/dashboard, https://web-azurepls.lucidity.cloud/dashboard, https://app.lucidity.cloud, https://in.app.lucidity.cloud, https://eu.app.lucidity.cloud.
 
 ### Optional
@@ -59,6 +56,7 @@ provider "lucidity" {
 - `client_secret` (String, Sensitive) Client secret of a Lucidity service account credential, supplied directly. Discouraged for the same reason as refresh_token; prefer client_secret_file, client_secret_command, or the LUCIDITY_CLIENT_SECRET environment variable. At most one of client_secret, client_secret_file, or client_secret_command may be set.
 - `client_secret_command` (String) Shell command whose trimmed stdout is used as the service account client secret, e.g. `aws secretsmanager get-secret-value --secret-id lucidity/client-secret --query SecretString --output text`. Runs via the platform shell with a 30s timeout; stdout is never logged. At most one of client_secret, client_secret_file, or client_secret_command may be set.
 - `client_secret_file` (String) Path to a local file containing only the service account client secret; its contents are trimmed of surrounding whitespace. At most one of client_secret, client_secret_file, or client_secret_command may be set.
+- `lucidity_dashboard_account_name` (String) Optional and not used yet. The Lucidity dashboard account the credentials are expected to belong to. No Lucidity API currently reveals which account a token belongs to, so the provider cannot check it; it is accepted so a future release can verify it without a configuration change.
 - `max_parallel_requests` (Number) Maximum number of concurrent Lucidity API requests. Defaults to 10.
 - `proactive_refresh_buffer_minutes` (Number) How many minutes before the 15-minute access-token expiry to proactively renew it. Defaults to 3. Must be between 1 and 14.
 - `refresh_token` (String, Sensitive) Long-lived Lucidity refresh token for a user, supplied directly (format <accessKey>.<secretKey>, generated in the dashboard). Discouraged: the value ends up in your .tf config or, if fed from a data source, in Terraform state. Prefer refresh_token_file, refresh_token_command, or the LUCIDITY_REFRESH_TOKEN environment variable. At most one of refresh_token, refresh_token_file, or refresh_token_command may be set, and not together with service account credentials (client_id / client_secret*).

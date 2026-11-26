@@ -20,7 +20,6 @@ resource "lucidity_tenant" "example" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "123456789012"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111" # generate your own; must match the IAM role's trust policy
     aws_iam_role_name         = "LucidityRole"
@@ -63,7 +62,6 @@ resource "lucidity_tenant" "example" {
 
 Required:
 
-- `cloud_provider` (String) Must be AWS: Lucidity's tenant API supports AWS accounts only for now. AZURE and GCP will be accepted once Lucidity supports them.
 - `cloud_provider_account_id` (String) The AWS account ID. Not a display name. Must be exactly 12 digits — validated client-side, since Lucidity's own API applies no format check here either.
 
 Optional:
@@ -71,6 +69,7 @@ Optional:
 - `aws_iam_external_id` (String) Required for onboarding. Must be a UUID (Lucidity's own API applies no format check server-side, so this provider validates it client-side to catch typos before any API call). Generate one yourself and put it in your IAM role's trust policy. Lucidity sends it on every AssumeRole so your role only trusts requests carrying it. Readable and updatable in place: Lucidity returns it from List (so `terraform import` recovers it and drift is detected) and accepts a new value via update. To rotate it, update your IAM role's trust policy FIRST, then change this value — Lucidity re-validates by assuming your role with the new value, and rejects the update if the trust policy doesn't already match.
 - `aws_iam_policy_name` (String) Required for onboarding. e.g. "LucidityPolicy". Updatable in-place after onboarding via the tenant update API.
 - `aws_iam_role_name` (String) Required for onboarding. The IAM role name only (e.g. "LucidityRole"), not the full ARN — Lucidity builds the ARN for you. Updatable in-place after onboarding via the tenant update API.
+- `cloud_provider` (String) Defaults to AWS, the only value accepted for now: Lucidity's tenant API supports AWS accounts only. AZURE and GCP will be accepted once Lucidity supports them.
 
 ## Import
 

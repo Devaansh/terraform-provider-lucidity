@@ -145,10 +145,9 @@ credential's expiry is also set and managed in the dashboard.
 
 ```hcl
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://app.lucidity.cloud"
-  lucidity_dashboard_account_name = "Acme Corp"
-  client_id                       = "svc-abc123"
-  client_secret_command           = "aws secretsmanager get-secret-value --secret-id lucidity/client-secret --query SecretString --output text"
+  lucidity_dashboard_url = "https://app.lucidity.cloud"
+  client_id              = "svc-abc123"
+  client_secret_command  = "aws secretsmanager get-secret-value --secret-id lucidity/client-secret --query SecretString --output text"
 }
 ```
 
@@ -194,9 +193,8 @@ and this provider, and what is still unconfirmed:
 
 ```hcl
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://www.web.lucidity.dev/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
-  refresh_token_command           = "aws secretsmanager get-secret-value --secret-id lucidity/refresh-token --query SecretString --output text"
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
+  refresh_token_command  = "aws secretsmanager get-secret-value --secret-id lucidity/refresh-token --query SecretString --output text"
 }
 ```
 
@@ -220,9 +218,8 @@ data "aws_secretsmanager_secret_version" "lucidity_refresh_token" {
 }
 
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://www.web.lucidity.dev/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
-  refresh_token                   = data.aws_secretsmanager_secret_version.lucidity_refresh_token.secret_string
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
+  refresh_token          = data.aws_secretsmanager_secret_version.lucidity_refresh_token.secret_string
 }
 ```
 
@@ -240,9 +237,8 @@ code in the provider, and the secret never lands in state.
 
 ```hcl
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://web-azurepls.lucidity.cloud/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
-  refresh_token_command           = "az keyvault secret show --vault-name my-vault --name lucidity-refresh-token --query value -o tsv"
+  lucidity_dashboard_url = "https://web-azurepls.lucidity.cloud/dashboard"
+  refresh_token_command  = "az keyvault secret show --vault-name my-vault --name lucidity-refresh-token --query value -o tsv"
 }
 ```
 
@@ -269,9 +265,8 @@ data "azurerm_key_vault_secret" "lucidity_refresh_token" {
 }
 
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://web-azurepls.lucidity.cloud/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
-  refresh_token                   = data.azurerm_key_vault_secret.lucidity_refresh_token.value
+  lucidity_dashboard_url = "https://web-azurepls.lucidity.cloud/dashboard"
+  refresh_token          = data.azurerm_key_vault_secret.lucidity_refresh_token.value
 }
 ```
 
@@ -283,9 +278,8 @@ value is persisted to Terraform state as this data source's attribute.
 
 ```hcl
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://app.lucidity.cloud"
-  lucidity_dashboard_account_name = "Acme Corp"
-  refresh_token_command           = "gcloud secrets versions access latest --secret=lucidity-refresh-token"
+  lucidity_dashboard_url = "https://app.lucidity.cloud"
+  refresh_token_command  = "gcloud secrets versions access latest --secret=lucidity-refresh-token"
 }
 ```
 
@@ -305,9 +299,8 @@ data "google_secret_manager_secret_version" "lucidity_refresh_token" {
 }
 
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://app.lucidity.cloud"
-  lucidity_dashboard_account_name = "Acme Corp"
-  refresh_token                   = data.google_secret_manager_secret_version.lucidity_refresh_token.secret_data
+  lucidity_dashboard_url = "https://app.lucidity.cloud"
+  refresh_token          = data.google_secret_manager_secret_version.lucidity_refresh_token.secret_data
 }
 ```
 
@@ -319,9 +312,8 @@ Same state-encryption caveat as the other data-source options above.
 
 ```hcl
 provider "lucidity" {
-  lucidity_dashboard_url          = "https://www.web.lucidity.dev/dashboard"
-  lucidity_dashboard_account_name = "Acme Corp"
-  refresh_token_command           = "vault kv get -field=token secret/lucidity"
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
+  refresh_token_command  = "vault kv get -field=token secret/lucidity"
 }
 ```
 
@@ -364,7 +356,6 @@ resource "lucidity_tenant" "example" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "123456789012"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111" # generate your own; must match the IAM role's trust policy
     aws_iam_role_name         = "LucidityRole"
