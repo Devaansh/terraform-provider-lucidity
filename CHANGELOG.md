@@ -33,6 +33,13 @@ _Author: Swapnesh Kumar._
 - `lucidity_users` data source (filters `email`, `role`, `status`; follows
   every page) and `lucidity_roles` data source, on the revamped User
   Management API (`GET /v1/users`, `GET /v1/roles`).
+- `lucidity_user` resource on the User Lifecycle API
+  (`/v1/users/{userId}`): invite by email, roles on every cloud account
+  (`roles`) or per cloud account (`role_assignments`), or account admin;
+  roles updatable in place, drift detected. Destroy deactivates and then
+  deletes the user (permanent: the email can't be invited again). A name
+  change or revoking admin fails at plan, as the API can't do either.
+  Import by user ID or email. `lucidity_users` gains `user_id`.
 - `lucidity_service_account` resource (create, read, update, delete,
   import): name, description, `enabled` and tenant roles (`permissions`),
   all updatable in place, on the revamped Service Account API

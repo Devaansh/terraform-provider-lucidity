@@ -47,11 +47,12 @@ output "admin_emails" {
 
 Read-Only:
 
-- `email` (String) Email address; identifies the user.
+- `email` (String) Email address.
 - `is_account_admin` (Boolean) Account admins hold every permission on every cloud account, so their `role_assignments` is empty.
 - `name` (String) Full name.
 - `role_assignments` (Attributes List) Roles held, per cloud account. (see [below for nested schema](#nestedatt--users--role_assignments))
-- `status` (String) `ACTIVE` or `DISABLED`.
+- `status` (String) `ACTIVE`, or `INACTIVE` / `DISABLED` for a deactivated or removed user.
+- `user_id` (String) The user's ID (a UUID that never changes). Also the lucidity_user import ID.
 
 <a id="nestedatt--users--role_assignments"></a>
 ### Nested Schema for `users.role_assignments`

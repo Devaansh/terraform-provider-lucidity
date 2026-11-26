@@ -51,7 +51,7 @@ boundaries. QA test and logs are organized the same way — see
 |---|---|---|---|---|
 | Provider Authentication management | Phase 1 | Shipped | Shipped | Shipped |
 | Lucidity dashboard account management | Phase 2 | Shipped | Not yet supported by Lucidity | Not yet supported by Lucidity |
-| Lucidity dashboard user management | Phase 4 | Read-only (users, roles) | Read-only (users, roles) | Read-only (users, roles) |
+| Lucidity dashboard user management | v0.2.0 | In development (not live-tested) | In development (not live-tested) | In development (not live-tested) |
 | Service account management | v0.2.0 | In development (not live-tested) | In development (not live-tested) | In development (not live-tested) |
 | Permission validation (cloud IAM vs. Lucidity requirements) | Phase 5 | Not yet implemented | Not yet implemented | Not yet implemented |
 | Lucidity agent installation and status validation | Phase 4 | Not yet implemented | Not yet implemented | Not yet implemented |
@@ -553,35 +553,67 @@ Instances API ([docs/api/revamp/scaling-policies/instances-api.pdf](docs/api/rev
 
 ## Lucidity User Management
 
-Read-only for now:
-
+- `lucidity_user` (resource): invites a user and manages their roles, on
+  every cloud account (`roles`) or per cloud account (`role_assignments`),
+  or makes them an account admin (`is_account_admin`). Needs an account
+  admin's refresh token.
 - `lucidity_users` (data source): lists the account's users, optionally
-  filtered by `email` (substring), `role` or `status`.
+  filtered by `email` (substring), `role` or `status`; each has a `user_id`.
 - `lucidity_roles` (data source): lists the roles users can be granted.
 
 ```hcl
-data "lucidity_users" "active" {
-  status = "ACTIVE"
-}
+resource "lucidity_user" "jane" {
+  email = "jane@acme.com"
+  name  = "Jane Doe"
+  roles = ["Viewer"]
 
-data "lucidity_roles" "all" {}
+  lifecycle {
+    prevent_destroy = true
+  }
+}
 ```
 
-A `lucidity_user` resource (invite, change roles, remove) will follow once
-the API can read, update and remove a single user.
+**Removing a user is permanent.** `terraform destroy` deactivates the user
+(also in the identity provider) and then deletes it, and Lucidity never lets
+the same email be invited again. Changing `email` replaces the user the
+same way. Use `lifecycle { prevent_destroy = true }`.
+
+What can't change after the invite, and fails at plan instead:
+
+- `name`: the API rejects it, and the user can't be re-created with the
+  same email.
+- `is_account_admin` from `true` back to `false`: admin can't be revoked
+  through the API.
+
+A user deactivated outside Terraform stays in state with `status =
+"INACTIVE"` and a warning: it can't be changed or reactivated through the
+API, only deleted (destroy) or forgotten (`terraform state rm`).
+
+Import by user ID or email:
+
+```sh
+terraform import lucidity_user.jane 174d829a-e7ec-11f1-90cb-fe5fdbfbd2c9
+terraform import lucidity_user.jane jane@acme.com
+```
 
 ### API documentation notes (user management)
 
-Source: [docs/api/revamp/user-management/user-management-api.pdf](docs/api/revamp/user-management/user-management-api.pdf)
-(`/v1/users`, `/v1/roles`).
+Sources: [user-management-api.pdf](docs/api/revamp/user-management/user-management-api.pdf)
+(`/v1/users`, `/v1/roles`) and [user-lifecycle-api.pdf](docs/api/revamp/user-management/user-lifecycle-api.pdf)
+(`/v1/users/{userId}`).
 
 | Topic | API docs | This provider |
 |---|---|---|
-| Single-user endpoints | `GET`, `PATCH` and `DELETE` on `/v1/users/{userId}` not available yet (users are identified by email) | No `lucidity_user` resource yet: without update and delete it couldn't change roles or remove users |
-| Inviting users (`POST /v1/users`) | Available; account admins only | Not used until the resource exists; invite in the dashboard |
+| User ID | Every user has a `userId` (UUID) that never changes | The resource ID and import ID (import also accepts the email); `user_id` in `lucidity_users` |
+| Top-level `roles` | Granted on every cloud account; `GET` returns per-account `roleAssignments` only | `roles` counts as matching when every cloud account the user has roles on has exactly those roles; otherwise the real assignments show and the next apply re-sends `roles`. Whether top-level roles also cover cloud accounts added later isn't documented |
+| Removing every role | Not documented | Sends `"roleAssignments": []` when both `roles` and `role_assignments` are removed from the configuration |
+| Status of a removed user | `GET /v1/users/{userId}`: `INACTIVE` once deactivated, 404 once deleted. `GET /v1/users` without `status`: removed users as `DISABLED` | Treats anything other than `ACTIVE` as deactivated |
+| Invite after delete | `POST` with a deleted user's email returns 409 | Says so in the error (the email can never be invited again) |
+| Invite, lost response | A 500 means the create was undone; retry | Not retried blindly: after a 5xx or timeout the provider looks the email up and adopts the user if it was created |
+| `name` | Can't be changed (`PATCH` returns 400) | Optional; a change fails at plan |
+| Admin | `isAccountAdmin: true` only; can't be revoked; admins' `roleAssignments` is empty | `true` → `false` fails at plan; roles can't be set on an admin |
+| Own user | Nobody can change their own user (403) | 403s explain that another admin's token is needed |
 | Pagination | `page` (zero-based) and `pageSize` (1–100) | Fetches every page, 100 users at a time |
-| `status` not set | Removed users are included as `DISABLED` | Same; set `status = "ACTIVE"` to leave them out |
-| Account admins | `roleAssignments` is empty; admin is not a role | Shown as `is_account_admin = true` with empty `role_assignments` |
 | Lucidity staff | Hidden from the list | Same |
 
 ## Lucidity Service Account Management

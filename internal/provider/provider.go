@@ -233,6 +233,7 @@ func (p *LucidityProvider) Resources(_ context.Context) []func() resource.Resour
 		newScalingPolicyAttachmentResource,
 		newServiceAccountResource,
 		newServiceAccountCredentialResource,
+		newUserResource,
 	}
 }
 

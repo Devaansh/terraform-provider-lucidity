@@ -5,11 +5,12 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
-// User Management API (revamped). Only list/invite users and list roles
-// exist today; GET/PATCH/DELETE /v1/users/{userId} are on hold until users
-// get a stable ID (a user is identified by email for now).
+// User Management API (revamped): list and invite users, list roles, and
+// (User Lifecycle API) get, update and delete one user by its userId, a
+// UUID assigned at creation that never changes.
 const (
 	usersPath = "/v1/users"
 	rolesPath = "/v1/roles"
@@ -23,13 +24,15 @@ type RoleAssignment struct {
 	CloudProviderAccountID string `json:"cloudProviderAccountId"`
 	// DisplayName is the account's dashboard name; returned for
 	// readability only.
-	DisplayName string   `json:"displayName"`
+	DisplayName string   `json:"displayName,omitempty"`
 	Roles       []string `json:"roles"`
 }
 
-// User is a user as GET /v1/users returns it. Email is the identifier;
-// there is no separate user ID yet.
+// User is a user as the Users API returns it.
 type User struct {
+	// UserID is the user's UUID: stable across role changes and
+	// deactivation, and the path key of /v1/users/{userId}.
+	UserID string `json:"userId"`
 	Email  string `json:"email"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
@@ -110,4 +113,86 @@ func (c *Client) ListRoles(ctx context.Context) ([]Role, error) {
 		return nil, err
 	}
 	return out.Roles, nil
+}
+
+// Status values of a user. GET /v1/users/{userId} returns INACTIVE for a
+// deactivated user; deleted users are not found.
+const (
+	UserStatusActive   = "ACTIVE"
+	UserStatusInactive = "INACTIVE"
+)
+
+// UserInvite is the body of POST /v1/users. Send Roles (every cloud
+// account) or RoleAssignments (per cloud account), not both; neither
+// creates a user with no roles.
+type UserInvite struct {
+	Email           string           `json:"email"`
+	Name            string           `json:"name,omitempty"`
+	Roles           []string         `json:"roles,omitempty"`
+	RoleAssignments []RoleAssignment `json:"roleAssignments,omitempty"`
+	IsAccountAdmin  bool             `json:"isAccountAdmin,omitempty"`
+}
+
+// InviteUser creates a user (account admin only). A 5xx is not retried: the
+// user may exist anyway, and a blind retry would answer 409 and hide that.
+// Callers check by email instead (FindUserByEmail).
+func (c *Client) InviteUser(ctx context.Context, in UserInvite) (*User, error) {
+	var out User
+	if err := c.DoNoRetry5xx(ctx, http.MethodPost, usersPath, in, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetUser reads one user. A deleted user is a 404.
+func (c *Client) GetUser(ctx context.Context, userID string) (*User, error) {
+	var out User
+	if err := c.Do(ctx, http.MethodGet, usersPath+"/"+url.PathEscape(userID), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UserUpdate is the body of PATCH /v1/users/{userId}. Only set fields are
+// sent. Roles and RoleAssignments replace the current assignments; send
+// one or the other. RoleAssignments is a pointer so an empty list (remove
+// every role) can be sent. IsAccountAdmin can only be true (admin can't be
+// revoked). Status INACTIVE deactivates and must be sent on its own.
+type UserUpdate struct {
+	Roles           []string          `json:"roles,omitempty"`
+	RoleAssignments *[]RoleAssignment `json:"roleAssignments,omitempty"`
+	IsAccountAdmin  *bool             `json:"isAccountAdmin,omitempty"`
+	Status          string            `json:"status,omitempty"`
+}
+
+// UpdateUser changes a user (account admin only; not the caller's own
+// user) and returns the updated user.
+func (c *Client) UpdateUser(ctx context.Context, userID string, u UserUpdate) (*User, error) {
+	var out User
+	if err := c.Do(ctx, http.MethodPatch, usersPath+"/"+url.PathEscape(userID), u, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteUser deletes a deactivated user (409 while still active). The
+// email can't be invited again afterwards.
+func (c *Client) DeleteUser(ctx context.Context, userID string) error {
+	return c.Do(ctx, http.MethodDelete, usersPath+"/"+url.PathEscape(userID), nil, nil)
+}
+
+// FindUserByEmail looks a user up by exact email, ignoring case. The list
+// filter is a substring match, so the result is narrowed here. Deactivated
+// users are included.
+func (c *Client) FindUserByEmail(ctx context.Context, email string) (*User, bool, error) {
+	users, err := c.ListUsers(ctx, UserFilter{Email: email})
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range users {
+		if strings.EqualFold(users[i].Email, email) {
+			return &users[i], true, nil
+		}
+	}
+	return nil, false, nil
 }

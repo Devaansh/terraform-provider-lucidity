@@ -34,6 +34,7 @@ type usersDataSourceModel struct {
 }
 
 type userModel struct {
+	UserID          string                `tfsdk:"user_id"`
 	Email           string                `tfsdk:"email"`
 	Name            string                `tfsdk:"name"`
 	Status          string                `tfsdk:"status"`
@@ -79,9 +80,10 @@ func (d *usersDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, 
 				Description: "The matching users.",
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"email":            schema.StringAttribute{Computed: true, Description: "Email address; identifies the user."},
+						"user_id":          schema.StringAttribute{Computed: true, Description: "The user's ID (a UUID that never changes). Also the lucidity_user import ID."},
+						"email":            schema.StringAttribute{Computed: true, Description: "Email address."},
 						"name":             schema.StringAttribute{Computed: true, Description: "Full name."},
-						"status":           schema.StringAttribute{Computed: true, Description: "`ACTIVE` or `DISABLED`."},
+						"status":           schema.StringAttribute{Computed: true, Description: "`ACTIVE`, or `INACTIVE` / `DISABLED` for a deactivated or removed user."},
 						"is_account_admin": schema.BoolAttribute{Computed: true, Description: "Account admins hold every permission on every cloud account, so their `role_assignments` is empty."},
 						"role_assignments": schema.ListNestedAttribute{
 							Computed:    true,
@@ -118,7 +120,7 @@ func (d *usersDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	}
 	state.Users = make([]userModel, 0, len(users))
 	for _, u := range users {
-		m := userModel{Email: u.Email, Name: u.Name, Status: u.Status, IsAccountAdmin: u.IsAccountAdmin, RoleAssignments: make([]roleAssignmentModel, 0, len(u.RoleAssignments))}
+		m := userModel{UserID: u.UserID, Email: u.Email, Name: u.Name, Status: u.Status, IsAccountAdmin: u.IsAccountAdmin, RoleAssignments: make([]roleAssignmentModel, 0, len(u.RoleAssignments))}
 		for _, ra := range u.RoleAssignments {
 			roles := ra.Roles
 			if roles == nil {
