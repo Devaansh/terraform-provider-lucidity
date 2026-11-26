@@ -54,6 +54,8 @@ signs:
       - "${artifact}"
 
 release:
+  # v0.2.0-t1 etc. are test builds: mark them pre-release on GitHub.
+  prerelease: auto
   extra_files:
     - glob: 'terraform-registry-manifest.json'
       name_template: '{{ .ProjectName }}_{{ .Version }}_manifest.json'
