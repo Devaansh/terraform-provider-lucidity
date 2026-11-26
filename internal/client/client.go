@@ -368,6 +368,9 @@ func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []by
 	req.Header.Set(headerAuthType, authTypeValue)
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "application/json")
+	if key := idempotencyKeyFor(ctx); key != "" {
+		req.Header.Set(headerIdempotencyKey, key)
+	}
 	if tenant := tenantFor(ctx); tenant != "" {
 		req.Header.Set(headerTenant, tenant)
 	}

@@ -37,6 +37,16 @@ _Author: Swapnesh Kumar._
 - `lucidity_users` data source (filters `email`, `role`, `status`; follows
   every page) and `lucidity_roles` data source, on the revamped User
   Management API (`GET /v1/users`, `GET /v1/roles`).
+- `lucidity_instance_onboarding` resource on the Autoscaler Onboarding API
+  (`/autoscaler/v1/instances/onboardings`): onboards mount points of one
+  VM. Apply returns once the job is scheduled (`wait_for_completion` and
+  `wait_for_ready` opt into waiting, within `timeouts`); progress and
+  failures show on refresh and are never re-submitted automatically.
+  Destroy only removes it from state (no offboarding API); mount points can
+  be added, not removed. Idempotency keys make retries safe; mount points
+  already onboarded are adopted. Import by instance.
+- `lucidity_instance` data source: agent health and each mount point's
+  status (onboarded, reboot-based) for one VM.
 - `lucidity_user` resource on the User Lifecycle API
   (`/v1/users/{userId}`): invite by email, roles on every cloud account
   (`roles`) or per cloud account (`role_assignments`), or account admin;

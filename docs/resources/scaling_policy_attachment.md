@@ -60,7 +60,7 @@ Required:
 
 - `cloud_provider` (String) AWS, AZURE, or GCP.
 - `cloud_provider_account_id` (String) The AWS account ID (12 digits), Azure subscription ID, or GCP project ID.
-- `instance_id` (String) The instance ID (the VM name in Azure).
+- `instance_id` (String) The instance ID (the VM name in Azure and GCP).
 
 Optional:
 

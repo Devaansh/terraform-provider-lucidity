@@ -234,6 +234,7 @@ func (p *LucidityProvider) Resources(_ context.Context) []func() resource.Resour
 		newServiceAccountResource,
 		newServiceAccountCredentialResource,
 		newUserResource,
+		newInstanceOnboardingResource,
 	}
 }
 
@@ -242,6 +243,7 @@ func (p *LucidityProvider) DataSources(_ context.Context) []func() datasource.Da
 		newTenantsDataSource,
 		newScalingPoliciesDataSource,
 		newScalingPolicyDataSource,
+		newInstanceDataSource,
 		newUsersDataSource,
 		newRolesDataSource,
 		newServiceAccountsDataSource,

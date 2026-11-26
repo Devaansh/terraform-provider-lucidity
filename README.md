@@ -55,7 +55,7 @@ boundaries. QA test and logs are organized the same way — see
 | Service account management | v0.2.0 | In development (not live-tested) | In development (not live-tested) | In development (not live-tested) |
 | Permission validation (cloud IAM vs. Lucidity requirements) | Phase 5 | Not yet implemented | Not yet implemented | Not yet implemented |
 | Lucidity agent installation and status validation | Phase 4 | Not yet implemented | Not yet implemented | Not yet implemented |
-| Onboarding and Disk management | Phase 4 | Not yet implemented | Not yet implemented | Not yet implemented |
+| Onboarding and Disk management | v0.2.0 | In development (not live-tested) | In development (not live-tested) | In development (not live-tested) |
 | Lucidity Buffer policy management | Phase 3 | In development (not live-tested) | In development (not live-tested) | In development (not live-tested) |
 | Lucidity Temporary buffer management | Phase 3 | Not yet implemented | Not yet implemented | Not yet implemented |
 
@@ -580,6 +580,88 @@ instance stops.
 | Delete | 409 when a live temporary buffer restores this policy, or the policy belongs to a temporary buffer that isn't ACTIVE yet; also says an active buffer's policy is revoked instead | 409 shown with what to do; the two statements in the doc are unreconciled |
 | Attach / detach | 1–500 instances per call | One instance per attachment resource |
 | `X-Authtype` | Optional; if sent, `lucidity_access_token`, `auth0` or `mcp` | Sends `lucidity_access_token` |
+
+## Lucidity VM Onboarding
+
+- `lucidity_instance_onboarding` (resource): onboards mount points of one
+  VM onto the autoscaler.
+- `lucidity_instance` (data source): one VM as Lucidity sees it: agent
+  health and each mount point's status, including whether onboarding it
+  reboots the VM.
+
+```hcl
+resource "lucidity_instance_onboarding" "orders_db" {
+  instance_identifier = {
+    cloud_provider            = "AWS"
+    cloud_provider_account_id = "123456789012"
+    instance_id               = "i-0abc123def4567890"
+  }
+  mount_points = ["/data", "/logs"]
+}
+```
+
+**Onboarding is a scheduled job, not an instant change.** It starts about
+six minutes after `apply` and can take minutes to days. So:
+
+- `apply` returns once Lucidity has scheduled it. Set
+  `wait_for_completion = true` to wait, within `timeouts { create = ... }`
+  (default 2 hours). A wait that times out, or ends in failure, is a
+  warning: the onboarding keeps its state and isn't re-submitted.
+- Later plans show progress: `status` (of the latest job) and
+  `mount_point_status` (from the agent). A failure shows as a warning with
+  the reason. **Nothing is retried automatically**: fix the cause, then
+  `terraform apply -replace=lucidity_instance_onboarding.orders_db`.
+- A mount point offboarded outside Terraform shows as a warning and isn't
+  re-onboarded automatically either (re-onboarding can take days or reboot
+  the VM); use `-replace`.
+- For a VM created in the same configuration, set `wait_for_ready = true`:
+  the provider waits for the agent to report the mount points before
+  submitting.
+- If Lucidity reports that onboarding a mount point reboots the VM, the
+  provider warns before submitting.
+
+**It can't be undone through Terraform.** Lucidity has no API to offboard
+or cancel. `terraform destroy` only removes the resource from state (the
+mount points stay onboarded, and a scheduled onboarding still runs).
+Mount points can be added later (a new onboarding for the new ones) but
+not removed. Mount points already onboarded (e.g. in the dashboard) are
+adopted without submitting anything.
+
+**Root and data partitions** go in separate onboardings: list the data
+partitions first, then add `"/"` or `"C"` in a later apply (root
+onboarding must be enabled for the tenant).
+
+**Ordering.** The cloud account must be onboarded (`lucidity_tenant`), and
+a scaling policy can only be attached once the instance is onboarded, so
+attach policies in a later apply.
+
+**Your own disk resources.** Onboarding changes the VM's disks, so
+Terraform resources that manage those disks will show drift; add
+`lifecycle { ignore_changes = [...] }` to them (exact attributes per cloud
+to be confirmed with Lucidity).
+
+Import by instance (`AWS/<account>/<instance_id>`, or
+`AZURE/<subscription>/<resource_group>/<vm_name>`): `mount_points` becomes
+the mount points Lucidity reports as onboarded.
+
+### API documentation notes (VM onboarding)
+
+Source: [docs/api/revamp/vm-onboarding/onboarding-api.pdf](docs/api/revamp/vm-onboarding/onboarding-api.pdf)
+(`/autoscaler/v1/instances/onboardings`), plus the Instances API for each
+mount point's current status. The open questions are on the caveats page
+shared with delivery and engineering, and in the technical review (6.9).
+
+| Topic | API docs | This provider |
+|---|---|---|
+| Endpoints | Create (`POST`, 202, all instances `SCHEDULED`) and get (`GET /{id}`) | Both; one job per resource |
+| Offboarding, cancel | Not available | Destroy only forgets; removing mount points fails at plan |
+| Duration | Starts ~6 minutes after the call; no other timing given | Returns when scheduled; optional wait with `timeouts` |
+| `Idempotency-Key` | Optional; same key and input returns the original job | Always sent: a new random key per submission, kept in state |
+| 409 | Already onboarded / being onboarded (job ID in the message) / not eligible; reasons joined with `;` | Checks the Instances API first and skips mount points already onboarded; otherwise shows the 409 with guidance |
+| Root and data | Never in one request; root needs tenant setting | Rejected at plan if one submission would mix them |
+| One mount point at a time | Some Linux instances; 400 otherwise | Shows the 400 with guidance; list one, add the next later |
+| Job vs instance | Job statuses rolled up from partitions | `status` from the job; `mount_point_status` from the Instances API; a purged job (404) keeps the last status |
+| Reboots | Not in the onboarding doc; Instances API reports `customRebootBasedOnboard` | Warning before submitting |
 
 ## Lucidity User Management
 
