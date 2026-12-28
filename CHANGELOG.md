@@ -7,7 +7,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and
 this project intends to follow [Semantic Versioning](https://semver.org/)
 once it reaches a stable release cadence.
 
-## [Unreleased]
+## [0.2.0] - Unreleased
+
+_Author: Swapnesh Kumar._
+
+Drop-in upgrade from v0.1.x: existing provider blocks, `lucidity_tenant`
+configurations (AWS, Azure, GCP) and state work unchanged, and existing
+refresh tokens keep working.
+
+### Added
+
+- Service account authentication: `client_id` (or `LUCIDITY_CLIENT_ID`) plus
+  one of `client_secret`, `client_secret_file`, `client_secret_command` (or
+  `LUCIDITY_CLIENT_SECRET`). Use either a refresh token or service account
+  credentials, never both; mixing them fails at validate time, and both
+  types set only in the environment is an error.
+- `lucidity_service_account` resource (create, read, update, delete,
+  import): name, description, `enabled` and tenant roles (`permissions`),
+  all updatable in place, on the revamped Service Account API
+  (`/v1/service-accounts`). Needs an account admin's refresh token.
+- `lucidity_service_account_credential` resource: a client ID and secret
+  (secret stored in state, marked sensitive). Expired or revoked
+  credentials are removed on refresh and recreated on the next apply.
+- `lucidity_service_accounts` data source.
+- `tenant_id` (optional) on the `lucidity_tenants` and
+  `lucidity_service_accounts` data sources: the Lucidity tenant the calls
+  act on, sent as the `X-tenant` header. Needed when authenticating as a
+  service account; unset, no header is sent (no change for existing
+  configurations).
+
+### Changed
+
+- Authentication moved to the revamped token endpoint
+  `POST /v1/oauth2/token` (was `/external/api/v1/auth/user-token/refresh`).
+  The token response is read from the standard envelope (a bare
+  `{"accessToken": ...}` is still accepted). Existing refresh tokens keep
+  working.
+- Calls to the revamped API send `Authorization: Bearer <token>`. Calls to
+  the Public Tenant API (`/external/...`) keep the raw token, as it
+  documents. `X-Authtype: lucidity_access_token` is sent on both.
+- A 401 now says which credential type was rejected (refresh token or
+  service account), with the causes the token endpoint documents.
+- AWS tenants use the revamped Tenant Linking API: `POST /v1/tenants/aws/onboard`,
+  `PATCH /v1/tenants/aws`, `PUT /v1/tenants/aws/deboard` (account ID at the
+  top level of the body). Listing, and update and deboard of Azure and GCP
+  tenants, stay on the Public Tenant API, as in v0.1.x.
+- `lucidity_tenant`: `cloud_entity_information.cloud_provider` is optional
+  and defaults to `AWS`. Configs that set it keep working.
+- Provider: `lucidity_dashboard_account_name` is optional. No Lucidity API
+  takes it or can check it against the credentials, so it has no effect;
+  configs that set it keep working.
+- Onboard reports missing IAM permissions (revamped 400) as an actionable
+  error, and recognises the revamped "already deboarded" conflict.
+- Error `details` from the enveloped error body are shown.
+- Responses without the `{success,data,error,requestId}` envelope are now
+  decoded directly, and flat `{code,message,details}` error bodies are
+  parsed (code, message and details shown) instead of reported as
+  `UNKNOWN`.
 
 ## [0.1.7] - 2026-10-10
 

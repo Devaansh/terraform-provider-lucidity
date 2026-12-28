@@ -17,7 +17,6 @@ resource "lucidity_tenant" "non_prod_1" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "111111111111"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111"
     aws_iam_role_name         = "LucidityRole"
@@ -37,7 +36,6 @@ resource "lucidity_tenant" "non_prod_2" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "222222222222"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-222222222222"
     aws_iam_role_name         = "LucidityRole"
@@ -52,7 +50,6 @@ resource "lucidity_tenant" "non_prod_3" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "333333333333"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-333333333333"
     aws_iam_role_name         = "LucidityRole"
@@ -76,7 +73,6 @@ resource "lucidity_tenant" "qa_1" {
   aws_org_root_id                 = "999999999999"
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "444444444444"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-444444444444"
     aws_iam_role_name         = "LucidityRole"
@@ -92,7 +88,6 @@ resource "lucidity_tenant" "qa_2" {
   aws_org_root_id                 = "999999999999"
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "555555555555"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-555555555555"
     aws_iam_role_name         = "LucidityRole"
