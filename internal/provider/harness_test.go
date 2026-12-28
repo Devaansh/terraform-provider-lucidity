@@ -1,12 +1,14 @@
 package provider
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/Devaansh/terraform-provider-lucidity/internal/client"
 )
@@ -69,5 +71,60 @@ resource "lucidity_service_account" "ci" {
 	})
 	if len(m.accounts) != 0 {
 		t.Fatalf("destroy left %d service accounts on the mock", len(m.accounts))
+	}
+}
+
+// A failure after the service account exists must not taint it: Terraform
+// would delete and recreate it, and a deleted name can never be reused. The
+// next apply finishes the setup in place instead.
+func TestHarness_ServiceAccountPartialCreateIsNeverReplaced(t *testing.T) {
+	const cfg = mockProviderConfig + `
+resource "lucidity_service_account" "ci" {
+  name        = "ci-pipeline"
+  enabled     = false
+  permissions = { "acme_123456789012" = ["Viewer"] }
+}
+`
+	for name, reject := range map[string]func(m *mockSAServer, on bool){
+		"roles rejected":   func(m *mockSAServer, on bool) { m.rejectPerms = on },
+		"enabled rejected": func(m *mockSAServer, on bool) { m.rejectPatch = on },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, m := newMockSAServer(t)
+			set := func(on bool) func() {
+				return func() { m.mu.Lock(); defer m.mu.Unlock(); reject(m, on) }
+			}
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: mockFactories(t, c),
+				Steps: []resource.TestStep{
+					{
+						PreConfig:          set(true),
+						Config:             cfg,
+						ExpectNonEmptyPlan: true,
+						Check:              resource.TestCheckResourceAttr("lucidity_service_account.ci", "id", "sa-1"),
+					},
+					{
+						PreConfig: set(false),
+						Config:    cfg,
+						ConfigPlanChecks: resource.ConfigPlanChecks{
+							PreApply:             []plancheck.PlanCheck{plancheck.ExpectResourceAction("lucidity_service_account.ci", plancheck.ResourceActionUpdate)},
+							PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+						},
+						Check: func(*terraform.State) error {
+							m.mu.Lock()
+							defer m.mu.Unlock()
+							if m.sawCall("DELETE ") {
+								return fmt.Errorf("the service account was deleted: %v", m.calls)
+							}
+							a := m.accounts["sa-1"]
+							if a == nil || a.Enabled || len(m.perms["sa-1"]["acme_123456789012"]) != 1 {
+								return fmt.Errorf("setup not finished: account %+v, roles %v", a, m.perms["sa-1"])
+							}
+							return nil
+						},
+					},
+				},
+			})
+		})
 	}
 }

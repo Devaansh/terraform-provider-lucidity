@@ -34,7 +34,7 @@ the authentication cases that use them → deletes last (U2.11, U3.6).
 | U2.5 | `enabled = false`, then back to `true` | In place both ways; while disabled, the credential can't get a token (R5.11) | Not run | | |
 | U2.6 | Rename, and change the description | In place | Not run | | |
 | U2.7 | Create or rename to a name already in use (different case) | Clear "name already in use" error with the existing ID and the import command; nothing created | Not run | | |
-| U2.8 | A `permissions` key that isn't a tenant ID (e.g. the AWS account ID alone) or an unknown role name | Readable error from Lucidity; record it | Not run | | |
+| U2.8 | Create with a `permissions` key that isn't a tenant ID (e.g. the AWS account ID alone), then with an unknown role name; then correct `permissions` and apply | Create: the apply warns "not fully set up" with Lucidity's reason (record it). Correcting it: an in-place update, same `id`, never a replace | Not run | | Unit tests cover the no-replace path |
 | U2.9 | Change roles in the dashboard, then `plan` | Plan shows them changing back, in place | Not run | | |
 | U2.10 | Create as a non-admin user, and as a service account | Readable 403 that says only account admins can manage service accounts | Not run | | |
 | U2.11 | Destroy a service account | Deleted in Lucidity; its credentials stop working; creating the same name again fails | Not run | | Irreversible for that name |

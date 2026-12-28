@@ -551,6 +551,10 @@ Then point the pipeline's provider at the credential (`client_id` plus
   configuration follows along.
 - **Deleting a service account is permanent.** Its credentials stop working
   and its name can never be reused. To pause one, set `enabled = false`.
+- **A half-finished create is a warning, not an error.** If the account is
+  created but its roles (or `enabled`) can't be set, the apply succeeds with
+  a warning and the next apply finishes the setup. Failing would make
+  Terraform delete and recreate the account, losing its name.
 - **`permissions` is the complete set.** A tenant left out has no access;
   leaving `permissions` unset means no tenant roles (removing it switches
   the role mapping off: Lucidity keeps the roles, but they grant nothing). Role names match

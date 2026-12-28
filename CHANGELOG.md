@@ -25,7 +25,9 @@ refresh tokens keep working.
 - `lucidity_service_account` resource (create, read, update, delete,
   import): name, description, `enabled` and tenant roles (`permissions`),
   all updatable in place, on the revamped Service Account API
-  (`/v1/service-accounts`). Needs an account admin's refresh token.
+  (`/v1/service-accounts`). Needs an account admin's refresh token. If the
+  account is created but its roles can't be set, the apply warns and the
+  next one finishes in place: the account is never recreated.
 - `lucidity_service_account_credential` resource: a client ID and secret
   (secret stored in state, marked sensitive). Expired or revoked
   credentials are removed on refresh and recreated on the next apply.

@@ -32,6 +32,8 @@ type mockSAServer struct {
 	failCreate   int             // status to return after a successful create (0 = none)
 	rejectCreate bool            // POST fails with a 500 and creates nothing (e.g. a reserved name)
 	forbidden    bool            // every write gets 403, as for a service account token
+	rejectPatch  bool            // PATCH fails with a 400
+	rejectPerms  bool            // PUT permissions fails with a 400
 	mappingOff   map[string]bool // role mapping switched off (PUT with enabled: false)
 	tenants      []string        // X-tenant of every call ("" when not sent)
 }
@@ -103,6 +105,9 @@ func newMockSAServer(t *testing.T) (*client.Client, *mockSAServer) {
 		switch {
 		case len(parts) == 1 && r.Method == http.MethodGet:
 			writeMockEnvelope(w, http.StatusOK, true, a, "", "")
+		case len(parts) == 1 && r.Method == http.MethodPatch && m.rejectPatch,
+			len(parts) == 2 && parts[1] == "permissions" && r.Method == http.MethodPut && m.rejectPerms:
+			writeMockEnvelope(w, http.StatusBadRequest, false, nil, "VALIDATION_ERROR", "rejected by mock")
 		case len(parts) == 1 && r.Method == http.MethodPatch:
 			var u struct {
 				Name        *string

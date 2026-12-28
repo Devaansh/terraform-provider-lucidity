@@ -193,12 +193,15 @@ func applyServiceAccount(m *serviceAccountModel, sa *client.ServiceAccount) {
 // serviceAccountError adds the admin-token hint to a 403: the most likely
 // cause is running the provider with a service account's own credentials.
 func serviceAccountError(diags *diag.Diagnostics, summary string, err error) {
+	diags.AddError(summary, serviceAccountErrorDetail(err))
+}
+
+func serviceAccountErrorDetail(err error) string {
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) && apiErr.HTTPStatus == http.StatusForbidden {
-		diags.AddError(summary, fmt.Sprintf("%s. Only account admins can create or change service accounts and their credentials: run the provider with an admin user's refresh token, not a service account's client credentials.", apiErr.Error()))
-		return
+		return fmt.Sprintf("%s. Only account admins can create or change service accounts and their credentials: run the provider with an admin user's refresh token, not a service account's client credentials.", apiErr.Error())
 	}
-	diags.AddError(summary, err.Error())
+	return err.Error()
 }
 
 func (r *serviceAccountResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
@@ -253,39 +256,44 @@ func (r *serviceAccountResource) Create(ctx context.Context, req resource.Create
 		sa = &existing
 	}
 
-	// From here on the service account exists: save it to state first, so a
-	// failure below leaves it tracked (a re-apply fixes the rest) instead
-	// of orphaning an account whose name can never be reused.
+	// From here on the service account exists, so nothing below may return
+	// an error: Terraform taints a resource whose create fails, and the next
+	// apply would delete this account and lose its name for good. A failure
+	// is a warning instead. State gets the planned values (Terraform rejects
+	// anything else); the next refresh reads the real ones, so the next plan
+	// shows what's left as an in-place update.
 	created := plan
 	applyServiceAccount(&created, sa)
-	created.Permissions = types.MapNull(rolesSetType)
-	created.Enabled = types.BoolValue(sa.Enabled)
+	keepPlanned(&created, plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &created)...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	incomplete := func(what string, err error) {
+		resp.Diagnostics.AddWarning("Service account created, but not fully set up",
+			fmt.Sprintf("Service account %q (id %s) exists, but setting its %s failed: %s\n\nIt's kept in state, not recreated, because a deleted name can never be reused. Fix the cause if needed and run `terraform apply` again to finish the setup.", name, sa.ID, what, serviceAccountErrorDetail(err)))
 	}
 
 	wantEnabled := plan.Enabled.ValueBool()
 	if sa.Enabled != wantEnabled || (sa.Description != plan.Description.ValueString() && !plan.Description.IsNull()) {
 		desc := plan.Description.ValueString()
-		updated, err := r.client.UpdateServiceAccount(ctx, sa.ID, client.ServiceAccountUpdate{Description: &desc, Enabled: &wantEnabled})
-		if err != nil {
-			serviceAccountError(&resp.Diagnostics, "Service account created, but setting enabled/description failed", err)
+		if _, err := r.client.UpdateServiceAccount(ctx, sa.ID, client.ServiceAccountUpdate{Description: &desc, Enabled: &wantEnabled}); err != nil {
+			// Stop here: don't grant roles to an account that may be
+			// enabled when it shouldn't be.
+			what := "enabled flag and description"
+			if len(tenantRoles) > 0 {
+				what += " (so its tenant roles weren't set either)"
+			}
+			incomplete(what, err)
 			return
 		}
-		applyServiceAccount(&created, updated)
 	}
 
 	if len(tenantRoles) > 0 {
-		_, err := r.client.ReplaceServiceAccountPermissions(ctx, sa.ID, tenantRoles)
-		if err != nil {
-			resp.Diagnostics.Append(resp.State.Set(ctx, &created)...)
-			serviceAccountError(&resp.Diagnostics, "Service account created, but setting its tenant roles failed", err)
-			return
+		if _, err := r.client.ReplaceServiceAccountPermissions(ctx, sa.ID, tenantRoles); err != nil {
+			incomplete("tenant roles", err)
 		}
 	}
-	keepPlanned(&created, plan)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &created)...)
 }
 
 // keepPlanned stores the configured values after a successful Create or
