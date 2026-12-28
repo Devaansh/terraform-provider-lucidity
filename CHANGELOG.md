@@ -50,8 +50,13 @@ refresh tokens keep working.
   service account), with the causes the token endpoint documents.
 - AWS tenants use the revamped Tenant Linking API: `POST /v1/tenants/aws/onboard`,
   `PATCH /v1/tenants/aws`, `PUT /v1/tenants/aws/deboard` (account ID at the
-  top level of the body). Listing, and update and deboard of Azure and GCP
-  tenants, stay on the Public Tenant API, as in v0.1.x.
+  top level of the body), and `GET /v1/tenants` for listing every cloud
+  (falling back to the v0.1.x list if a deployment answers 404). Update and
+  deboard of Azure and GCP tenants stay on the Public Tenant API, as in
+  v0.1.x.
+- Refresh reads a tenant with `GET /v1/tenants/{tenantId}` when `tenant_id`
+  is known, instead of listing every tenant. A 404 is confirmed against the
+  list before the tenant is removed from state.
 - `lucidity_tenant`: `cloud_entity_information.cloud_provider` is optional
   and defaults to `AWS`. Configs that set it keep working.
 - Provider: `lucidity_dashboard_account_name` is optional. No Lucidity API

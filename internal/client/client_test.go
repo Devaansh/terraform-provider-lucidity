@@ -354,10 +354,11 @@ func TestClient_AuthorizationForm(t *testing.T) {
 
 	c := NewClient(srv.URL, Credentials{ClientID: "svc-1", ClientSecret: "s"}, WithHTTPClient(srv.Client()), withRetryBaseDelay(time.Millisecond))
 	for path, want := range map[string]string{
-		tenantsPath:          "access-token-1",
-		tenantsDeboardPath:   "access-token-1",
-		tenantsAWSUpdatePath: "Bearer access-token-1",
-		serviceAccountsPath:  "Bearer access-token-1",
+		legacyTenantsPath:        "access-token-1",
+		legacyTenantsDeboardPath: "access-token-1",
+		tenantsPath:              "Bearer access-token-1",
+		tenantsAWSUpdatePath:     "Bearer access-token-1",
+		serviceAccountsPath:      "Bearer access-token-1",
 	} {
 		if err := c.Do(context.Background(), http.MethodGet, path, nil, nil); err != nil {
 			t.Fatalf("Do %s: %v", path, err)

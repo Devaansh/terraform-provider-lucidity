@@ -460,20 +460,28 @@ normal update on the next `apply`.
 
 ### API documentation notes (tenants)
 
-The provider uses two Lucidity APIs for tenants: the revamped Tenant Linking
-API ([docs/api/revamp/tenants/tenant-linking-api.html](docs/api/revamp/tenants/tenant-linking-api.html))
-for AWS changes, and the Public Tenant API for everything else, as v0.1.x does.
+The provider uses Lucidity's revamped tenant API
+([docs/api/revamp/tenants/tenant-linking-api.html](docs/api/revamp/tenants/tenant-linking-api.html)),
+and the Public Tenant API for Azure and GCP changes, as v0.1.x does.
 
 | Call | Endpoint |
 |---|---|
-| List (every cloud) | `GET /external/client/api/v1/tenants` |
+| List (every cloud) | `GET /v1/tenants` |
+| Read one | `GET /v1/tenants/{tenantId}` |
 | Onboard (AWS) | `POST /v1/tenants/aws/onboard` |
 | Update (AWS) | `PATCH /v1/tenants/aws` |
 | Deboard (AWS) | `PUT /v1/tenants/aws/deboard` |
 | Update (Azure, GCP) | `PATCH /external/client/api/v1/tenants` |
 | Deboard (Azure, GCP) | `PUT /external/client/api/v1/tenants/deboard` |
 
-- **Reads use the list**, matching on cloud and cloud account ID.
+- **List and read-one** aren't in the Tenant Linking doc. Lucidity
+  engineering confirmed they have the Public Tenant API's requests and
+  responses, on the new `/v1` paths.
+- **Reads use `tenant_id`** once it's in state. Right after `terraform
+  import`, or if read-one answers 404, the provider lists and matches on
+  cloud and cloud account ID, so a tenant leaves state only when the list
+  agrees it's gone. If `GET /v1/tenants` itself answers 404, the Public
+  Tenant API's list is used.
 - **The access token** goes raw in `Authorization` on `/external/...` calls
   (that API warns against a Bearer prefix) and as `Bearer` on `/v1/...`.
 - **Missing IAM permissions** at onboard now come back as a 400 naming the

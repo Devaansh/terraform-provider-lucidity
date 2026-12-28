@@ -508,19 +508,19 @@ func TestOnboardTenant_NonAWSRejectedWithoutRequest(t *testing.T) {
 	}
 }
 
-// v0.1.x compatibility: Azure/GCP update and deboard go to the Public
-// Tenant API with its bodies (cloudProvider inside cloudEntityInformation).
-func TestTenantCalls_NonAWSUsePublicTenantAPI(t *testing.T) {
+// v0.1.x compatibility: Azure/GCP update and deboard go to the legacy
+// endpoints with the old bodies (cloudProvider inside cloudEntityInformation).
+func TestTenantCalls_NonAWSUseLegacyEndpoints(t *testing.T) {
 	mux := http.NewServeMux()
 	var patchBody, deboardBody map[string]any
-	mux.HandleFunc(tenantsPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(legacyTenantsPath, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPatch {
 			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&patchBody)
 		writeEnvelope(w, http.StatusOK, true, map[string]any{"tenantId": "t", "cloudProvider": "AZURE", "cloudProviderAccountId": "sub-1", "status": "ACTIVE"}, nil, "r1")
 	})
-	mux.HandleFunc(tenantsDeboardPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(legacyTenantsDeboardPath, func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&deboardBody)
 		writeEnvelope(w, http.StatusOK, true, map[string]any{"cloudProviderAccountId": "p-1", "status": DeboardStatusDeBoarded}, nil, "r2")
 	})
@@ -531,14 +531,31 @@ func TestTenantCalls_NonAWSUsePublicTenantAPI(t *testing.T) {
 	}
 	cei, _ := patchBody["cloudEntityInformation"].(map[string]any)
 	if cei["cloudProvider"] != "AZURE" || cei["azureDirectoryId"] != "dir-1" {
-		t.Fatalf("PATCH body = %v, want cloudProvider AZURE and azureDirectoryId", patchBody)
+		t.Fatalf("legacy PATCH body = %v, want cloudProvider AZURE and azureDirectoryId", patchBody)
 	}
 	if _, err := c.DeboardTenant(ctx, "GCP", "p-1"); err != nil {
 		t.Fatalf("DeboardTenant: %v", err)
 	}
 	cei, _ = deboardBody["cloudEntityInformation"].(map[string]any)
 	if cei["cloudProvider"] != "GCP" || cei["cloudProviderAccountId"] != "p-1" {
-		t.Fatalf("deboard body = %v, want wrapped GCP account", deboardBody)
+		t.Fatalf("legacy deboard body = %v, want wrapped GCP account", deboardBody)
+	}
+}
+
+// A deployment without GET /v1/tenants (404) falls back to the legacy list.
+func TestListTenants_FallsBackToLegacyList(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc(tenantsPath, func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	mux.HandleFunc(legacyTenantsPath, func(w http.ResponseWriter, r *http.Request) {
+		writeEnvelope(w, http.StatusOK, true, map[string]any{
+			"tenants": []map[string]any{{"tenantId": "a_1", "cloudProvider": "AWS", "cloudProviderAccountId": "111111111111", "status": "ACTIVE"}},
+			"meta":    map[string]any{"totalCount": 1},
+		}, nil, "r")
+	})
+	c, _ := newTenantTestClient(t, mux)
+	got, err := c.ListTenants(context.Background())
+	if err != nil || len(got) != 1 || got[0].TenantID != "a_1" {
+		t.Fatalf("ListTenants = %v, %v; want the legacy list", got, err)
 	}
 }
 
@@ -548,5 +565,33 @@ func TestParseErrorBody_EnvelopeDetails(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != "VALIDATION_ERROR" || !strings.Contains(apiErr.Error(), "must not be blank") {
 		t.Fatalf("got %v, want VALIDATION_ERROR with details shown", err)
+	}
+}
+
+func TestGetTenant(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc(tenantsPath+"/acme_123456789012", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Fatalf("got method %s, want GET", r.Method)
+		}
+		writeEnvelope(w, http.StatusOK, true, map[string]any{
+			"tenantId": "acme_123456789012", "cloudProvider": "AWS", "cloudEntityName": "1234567899876",
+			"cloudProviderAccountId": "123456789012", "displayName": "Acme Prod", "status": "ACTIVE",
+			"externalId": "b2f471dd-2363-4b9a-a421-98ba93162451",
+		}, nil, "r")
+	})
+	mux.HandleFunc(tenantsPath+"/missing", func(w http.ResponseWriter, r *http.Request) {
+		writeEnvelope(w, http.StatusNotFound, false, nil, &envelopeError{Code: "NOT_FOUND", Message: "not found"}, "r")
+	})
+	c, _ := newTenantTestClient(t, mux)
+
+	got, err := c.GetTenant(context.Background(), "acme_123456789012")
+	if err != nil || got.DisplayName != "Acme Prod" || got.ExternalID == nil || !got.ExternalIDReported {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	_, err = c.GetTenant(context.Background(), "missing")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.HTTPStatus != http.StatusNotFound {
+		t.Fatalf("got %v, want a 404 *APIError", err)
 	}
 }

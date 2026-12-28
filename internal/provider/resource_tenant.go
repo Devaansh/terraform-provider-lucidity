@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -640,12 +641,11 @@ func (r *tenantResource) Read(ctx context.Context, req resource.ReadRequest, res
 	cloudProvider := state.CloudEntityInformation.CloudProvider.ValueString()
 	accountID := state.CloudEntityInformation.CloudProviderAccountID.ValueString()
 
-	tenants, err := r.client.ListTenants(ctx)
+	found, ok, err := r.readTenant(ctx, state.TenantID.ValueString(), cloudProvider, accountID)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read Lucidity tenant", err.Error())
 		return
 	}
-	found, ok := client.FindTenant(tenants, cloudProvider, accountID)
 	if !ok {
 		resp.Diagnostics.AddWarning(
 			"Lucidity tenant no longer found",
@@ -669,6 +669,30 @@ func (r *tenantResource) Read(ctx context.Context, req resource.ReadRequest, res
 			),
 		)
 	}
+}
+
+// readTenant fetches the tenant by tenantId (GET /v1/tenants/{tenantId}) when
+// state has one, and lists and matches on cloud provider + account ID when
+// it doesn't (right after import) or when the get answers 404. A 404 can
+// also mean the route doesn't exist, and found=false removes the tenant
+// from state, so only the list may conclude it's gone.
+func (r *tenantResource) readTenant(ctx context.Context, tenantID, cloudProvider, accountID string) (client.TenantListItem, bool, error) {
+	if tenantID != "" {
+		item, err := r.client.GetTenant(ctx, tenantID)
+		if err == nil {
+			return *item, true, nil
+		}
+		var apiErr *client.APIError
+		if !errors.As(err, &apiErr) || (apiErr.HTTPStatus != http.StatusNotFound && apiErr.HTTPStatus != http.StatusMethodNotAllowed) {
+			return client.TenantListItem{}, false, err
+		}
+	}
+	tenants, err := r.client.ListTenants(ctx)
+	if err != nil {
+		return client.TenantListItem{}, false, err
+	}
+	item, ok := client.FindTenant(tenants, cloudProvider, accountID)
+	return item, ok, nil
 }
 
 func (r *tenantResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {

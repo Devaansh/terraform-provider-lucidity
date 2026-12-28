@@ -167,8 +167,10 @@ import, before using it for any modify testing.
 
 What changed since the v0.1 run above, and so what this run focuses on:
 - AWS onboard, update and deboard go to `POST /v1/tenants/aws/onboard`,
-  `PATCH /v1/tenants/aws` and `PUT /v1/tenants/aws/deboard`.
-- Listing, and Azure/GCP update and deboard, stay on the Public Tenant API
+  `PATCH /v1/tenants/aws` and `PUT /v1/tenants/aws/deboard`; listing is
+  `GET /v1/tenants`, and refresh reads `GET /v1/tenants/{tenantId}` when
+  `tenant_id` is known.
+- Azure/GCP update and deboard stay on the Public Tenant API
   (`/external/client/api/v1/tenants`), and the `azure_*` attributes stay:
   v0.2.0 is a drop-in upgrade.
 - `aws_iam_external_id` is read back from Lucidity and updatable in place,
@@ -224,7 +226,7 @@ R1.7, R1.13, R1.24, R1.25 and R1.26.
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| R1.10 | `TF_LOG=DEBUG terraform plan` on account A | Refresh lists tenants (`GET /external/client/api/v1/tenants`) with no 401; "No changes" | Not run | | |
+| R1.10 | `TF_LOG=DEBUG terraform plan` on account A | Refresh calls `GET /v1/tenants/{tenantId}`, not the list; "No changes" | Not run | | |
 | R1.11 | Change the display name in the dashboard, then `plan` | Plan shows the display name changing back to config, in place | Not run | | |
 | R1.12 | Change the external ID outside Terraform (if the dashboard or API allows), then `plan` | Drift shown; apply sets it back in place | Not run | | |
 | R1.13 | After R1.24, import account B (now INACTIVE) and `plan` | INACTIVE handling: kept in state, `status = INACTIVE`, error with the support message and the `terraform state rm` escape hatch | Not run | | Run after R1.24; no extra account needed |

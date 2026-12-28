@@ -62,7 +62,11 @@ type mockLucidityServer struct {
 	// connection without a response.
 	onboardFault string
 	onboardCalls int
-	patchCalls   []client.UpdateTenantRequest
+	getByIDCalls int
+	// noGetByID answers 404 on GET /v1/tenants/{id}, as a host without
+	// the route would.
+	noGetByID  bool
+	patchCalls []client.UpdateTenantRequest
 }
 
 func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer) {
@@ -144,7 +148,7 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 		}, "", "")
 	})
 
-	mux.HandleFunc("/external/client/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.NotFound(w, r)
 			return
@@ -172,6 +176,42 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 				"meta":    map[string]any{"totalCount": len(items)},
 			}, "", "")
 		}
+	})
+
+	// GET /v1/tenants/{tenantId}: same fields as a list item; 404 when no
+	// tenant has that ID.
+	mux.HandleFunc("/v1/tenants/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/v1/tenants/")
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.getByIDCalls++
+		if m.noGetByID {
+			http.NotFound(w, r)
+			return
+		}
+		for _, t := range m.tenants {
+			if t.TenantID != id {
+				continue
+			}
+			item := map[string]any{
+				"tenantId":               t.TenantID,
+				"cloudProvider":          t.CloudProvider,
+				"cloudProviderAccountId": t.CloudProviderAccountID,
+				"cloudEntityName":        "mock-entity-" + t.CloudProviderAccountID,
+				"displayName":            t.DisplayName,
+				"status":                 t.Status,
+			}
+			if !m.omitExternalID {
+				item["externalId"] = t.ExternalID
+			}
+			writeMockEnvelope(w, http.StatusOK, true, item, "", "")
+			return
+		}
+		writeMockEnvelope(w, http.StatusNotFound, false, nil, "NOT_FOUND", "Tenant not found.")
 	})
 
 	mux.HandleFunc("/v1/tenants/aws", func(w http.ResponseWriter, r *http.Request) {
@@ -542,7 +582,7 @@ func TestLifecycle_OnboardCloudAccountValidationFailure(t *testing.T) {
 	// onboard call by using a mux that 404s list, which surfaces as a
 	// generic list error instead. To isolate the onboard-error path
 	// specifically, stub list to return an empty result.
-	mux.HandleFunc("/external/client/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
 		writeMockEnvelope(w, http.StatusOK, true, map[string]any{"tenants": []client.TenantListItem{}, "meta": map[string]any{"totalCount": 0}}, "", "")
 	})
 
@@ -702,6 +742,8 @@ func TestLifecycle_ReadExternalIDDriftAndBackcompat(t *testing.T) {
 		return lifecycleValue(nil, map[string]tftypes.Value{"cloud_provider_account_id": strVal(acct)})
 	}
 	seed := func(mock *mockLucidityServer, ext *string) {
+		// TenantID matches the fixture's tenant_id, as it always does for real
+		// (tenant_id comes from Lucidity), so Read's get-by-ID finds it.
 		mock.tenants[acct] = &mockTenant{TenantID: "acme_123456789012", CloudProvider: "AWS", CloudProviderAccountID: acct,
 			DisplayName: "non-prod", Status: client.TenantStatusActive, ExternalID: ext}
 	}
@@ -984,7 +1026,7 @@ func TestLifecycle_OnboardMissingCloudPermissions(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "mock-access-token"})
 	})
-	mux.HandleFunc("/external/client/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
 		writeMockEnvelope(w, http.StatusOK, true, map[string]any{"tenants": []client.TenantListItem{}, "meta": map[string]any{"totalCount": 0}}, "", "")
 	})
 	mux.HandleFunc("/v1/tenants/aws/onboard", func(w http.ResponseWriter, r *http.Request) {
@@ -1005,5 +1047,40 @@ func TestLifecycle_OnboardMissingCloudPermissions(t *testing.T) {
 	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "IAM role is missing permissions Lucidity needs" ||
 		!strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "ec2:DescribeVolumes") {
 		t.Fatalf("expected the missing-permissions error naming the permission, got: %+v", resp.Diagnostics)
+	}
+}
+
+// Read uses GET /v1/tenants/{tenantId} when state has a tenant_id. A 404
+// there removes the resource from state only when the list agrees.
+func TestLifecycle_ReadUsesGetByID(t *testing.T) {
+	r, mock, _ := newLifecycleResource(t)
+	mock.tenants["123456789012"] = &mockTenant{TenantID: "acme_123456789012", CloudProvider: "AWS", CloudProviderAccountID: "123456789012",
+		DisplayName: "by-id", Status: client.TenantStatusActive}
+	prior := lifecycleValue(nil, map[string]tftypes.Value{"cloud_provider_account_id": strVal("123456789012")})
+
+	_, m := runRead(t, r, prior)
+	if mock.getByIDCalls != 1 || m.DisplayName.ValueString() != "by-id" {
+		t.Fatalf("got %d get-by-ID calls and display name %q; want 1 call and by-id", mock.getByIDCalls, m.DisplayName.ValueString())
+	}
+
+	delete(mock.tenants, "123456789012")
+	readResp, _ := runRead(t, r, prior)
+	if readResp.Diagnostics.HasError() || !readResp.State.Raw.IsNull() {
+		t.Fatalf("a 404 from get-by-ID must remove the resource from state, got %+v", readResp.Diagnostics)
+	}
+}
+
+// If a deployment answers 404 for get-by-ID while the tenant exists, Read must keep the tenant (found via the list),
+// never drop it from state.
+func TestLifecycle_ReadKeepsTenantWhenGetByIDRouteMissing(t *testing.T) {
+	r, mock, _ := newLifecycleResource(t)
+	mock.noGetByID = true
+	mock.tenants["123456789012"] = &mockTenant{TenantID: "acme_123456789012", CloudProvider: "AWS", CloudProviderAccountID: "123456789012",
+		DisplayName: "from-list", Status: client.TenantStatusActive}
+	prior := lifecycleValue(nil, map[string]tftypes.Value{"cloud_provider_account_id": strVal("123456789012")})
+
+	readResp, m := runRead(t, r, prior)
+	if readResp.Diagnostics.HasError() || readResp.State.Raw.IsNull() || m.DisplayName.ValueString() != "from-list" {
+		t.Fatalf("tenant must be kept and read from the list, got display name %q, diags %+v", m.DisplayName.ValueString(), readResp.Diagnostics)
 	}
 }

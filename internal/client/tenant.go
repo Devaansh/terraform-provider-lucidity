@@ -3,23 +3,28 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // Tenant API endpoints. The dashboard account is always resolved from the
 // caller's access token, never sent explicitly.
 //
-// AWS onboard, update and deboard use the Tenant Linking API, which puts the
-// cloud in the path. Listing (every cloud) and Azure/GCP update and deboard
-// use the Public Tenant API, as v0.1.x does.
+// Revamped API: list and get-by-ID have the Public Tenant API's contract on a
+// /v1 path (engineering, 2026-10-27); onboard, update and deboard put the
+// cloud in the path, AWS only (Tenant Linking API doc). Azure and GCP tenants keep the legacy
+// endpoints (still served, old bodies accepted) so v0.1.x configs keep
+// working, until Lucidity adds /v1/tenants/azure and /v1/tenants/gcp.
 const (
-	tenantsPath        = "/external/client/api/v1/tenants"
-	tenantsDeboardPath = "/external/client/api/v1/tenants/deboard"
-
+	tenantsPath           = "/v1/tenants"
 	tenantsAWSOnboardPath = "/v1/tenants/aws/onboard"
 	tenantsAWSUpdatePath  = "/v1/tenants/aws"
 	tenantsAWSDeboardPath = "/v1/tenants/aws/deboard"
+
+	legacyTenantsPath        = "/external/client/api/v1/tenants"
+	legacyTenantsDeboardPath = "/external/client/api/v1/tenants/deboard"
 )
 
 const cloudProviderAWS = "AWS"
@@ -204,9 +209,17 @@ type tenantListResponse struct {
 
 // ListTenants returns every tenant under the caller's account (resolved from
 // the access token), ACTIVE first then INACTIVE, per the doc.
+//
+// If a deployment doesn't serve GET /v1/tenants yet (404 or 405), the legacy
+// list (same response shape) is used instead.
 func (c *Client) ListTenants(ctx context.Context) ([]TenantListItem, error) {
 	var out tenantListResponse
-	if err := c.Do(ctx, http.MethodGet, tenantsPath, nil, &out); err != nil {
+	err := c.Do(ctx, http.MethodGet, tenantsPath, nil, &out)
+	if isRouteMissing(err) {
+		out = tenantListResponse{}
+		err = c.Do(ctx, http.MethodGet, legacyTenantsPath, nil, &out)
+	}
+	if err != nil {
 		return nil, err
 	}
 	// totalCount counts every tenant under the account (INACTIVE included),
@@ -236,9 +249,29 @@ func (e *TruncatedListError) Error() string {
 	)
 }
 
+// isRouteMissing reports a 404 or 405 answer, used to fall back from a
+// revamped route to the legacy one.
+func isRouteMissing(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && (apiErr.HTTPStatus == http.StatusNotFound || apiErr.HTTPStatus == http.StatusMethodNotAllowed)
+}
+
+// GetTenant reads one tenant by its Lucidity tenantId via
+// GET /v1/tenants/{tenantId}. The response has the same fields as a list
+// item. A 404 can mean no such tenant or no such
+// route, so callers must confirm a 404 with ListTenants before treating the
+// tenant as gone.
+func (c *Client) GetTenant(ctx context.Context, tenantID string) (*TenantListItem, error) {
+	var out TenantListItem
+	if err := c.Do(ctx, http.MethodGet, tenantsPath+"/"+url.PathEscape(tenantID), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // FindTenant returns the list entry matching provider+accountID, and whether
-// one was found. Read and Create list and match, since both start from the
-// cloud account ID rather than a Lucidity tenant ID.
+// one was found. For callers that only know the cloud account ID: Create, and
+// Read right after import.
 func FindTenant(tenants []TenantListItem, cloudProvider, cloudProviderAccountID string) (TenantListItem, bool) {
 	for _, t := range tenants {
 		if t.CloudProvider == cloudProvider && t.CloudProviderAccountID == cloudProviderAccountID {
@@ -271,12 +304,12 @@ type UpdatedTenant struct {
 }
 
 // UpdateTenant applies a partial update to an existing, ACTIVE tenant: AWS
-// via PATCH /v1/tenants/aws, Azure/GCP via the Public Tenant API with its
+// via PATCH /v1/tenants/aws, Azure/GCP via the legacy PATCH with the old
 // body (cloudProvider inside cloudEntityInformation).
 func (c *Client) UpdateTenant(ctx context.Context, req UpdateTenantRequest) (*UpdatedTenant, error) {
 	if req.CloudEntityInformation.CloudProvider != cloudProviderAWS {
 		var out UpdatedTenant
-		if err := c.Do(ctx, http.MethodPatch, tenantsPath, req, &out); err != nil {
+		if err := c.Do(ctx, http.MethodPatch, legacyTenantsPath, req, &out); err != nil {
 			return nil, err
 		}
 		return &out, nil
@@ -299,24 +332,24 @@ type DeboardResult struct {
 	Message                string `json:"message"`
 }
 
-// publicDeboardRequest is the Public Tenant API deboard body (Azure/GCP).
-type publicDeboardRequest struct {
+// legacyDeboardRequest is the legacy deboard body (Azure/GCP).
+type legacyDeboardRequest struct {
 	CloudEntityInformation CloudEntityInformation `json:"cloudEntityInformation"`
 }
 
 // DeboardTenant marks a tenant INACTIVE: AWS via PUT
-// /v1/tenants/aws/deboard, Azure/GCP via the Public Tenant API. Idempotent: deboarding an
+// /v1/tenants/aws/deboard, Azure/GCP via the legacy deboard. Idempotent: deboarding an
 // already-inactive tenant succeeds (Status == DeboardStatusAlreadyDeBoarded)
 // rather than erroring. IRREVERSIBLE via API — an INACTIVE tenant can only
 // be reactivated by Lucidity support.
 func (c *Client) DeboardTenant(ctx context.Context, cloudProvider, cloudProviderAccountID string) (*DeboardResult, error) {
 	var out DeboardResult
 	if cloudProvider != cloudProviderAWS {
-		body := publicDeboardRequest{CloudEntityInformation: CloudEntityInformation{
+		body := legacyDeboardRequest{CloudEntityInformation: CloudEntityInformation{
 			CloudProvider:          cloudProvider,
 			CloudProviderAccountID: cloudProviderAccountID,
 		}}
-		if err := c.Do(ctx, http.MethodPut, tenantsDeboardPath, body, &out); err != nil {
+		if err := c.Do(ctx, http.MethodPut, legacyTenantsDeboardPath, body, &out); err != nil {
 			return nil, err
 		}
 		return &out, nil
