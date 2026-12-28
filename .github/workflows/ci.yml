@@ -35,6 +35,12 @@ jobs:
             exit 1
           fi
 
+      # Terraform-level tests (harness_test.go) run the real CLI against mocks.
+      # The wrapper must be off: it rewrites the CLI's output.
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
       - name: go test
         run: go test ./... -race -v
 

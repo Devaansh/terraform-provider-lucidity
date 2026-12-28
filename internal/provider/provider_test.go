@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sort"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -336,5 +338,27 @@ func TestProviderRPC_Configure_SucceedsWithoutAccountName(t *testing.T) {
 	}
 	if hasErrorDiagnostic(resp.Diagnostics) {
 		t.Fatalf("expected no configure error without lucidity_dashboard_account_name, got: %+v", resp.Diagnostics)
+	}
+}
+
+func TestProvider_RegisteredTypes(t *testing.T) {
+	ctx := context.Background()
+	resp, err := providerserver.NewProtocol6(New("test")())().GetProviderSchema(ctx, &tfprotov6.GetProviderSchemaRequest{})
+	if err != nil {
+		t.Fatalf("GetProviderSchema: %v", err)
+	}
+	var res, ds []string
+	for name := range resp.ResourceSchemas {
+		res = append(res, name)
+	}
+	for name := range resp.DataSourceSchemas {
+		ds = append(ds, name)
+	}
+	sort.Strings(res)
+	sort.Strings(ds)
+	wantRes := []string{"lucidity_service_account", "lucidity_service_account_credential", "lucidity_tenant"}
+	wantDS := []string{"lucidity_service_accounts", "lucidity_tenants"}
+	if !slices.Equal(res, wantRes) || !slices.Equal(ds, wantDS) {
+		t.Fatalf("resources = %v, data sources = %v; want %v and %v", res, ds, wantRes, wantDS)
 	}
 }
