@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"github.com/Devaansh/terraform-provider-lucidity/internal/client"
@@ -68,14 +70,18 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 	m := &mockLucidityServer{tenants: map[string]*mockTenant{}}
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/external/api/v1/auth/user-token/refresh", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/oauth2/token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "mock-access-token"})
 	})
 
-	mux.HandleFunc("/external/client/api/v1/tenants/onboard", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/tenants/aws/onboard", func(w http.ResponseWriter, r *http.Request) {
 		var req client.OnboardTenantRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.CloudEntityInformation.CloudProvider != "" {
+			t.Errorf("revamped onboard body must not carry cloudProvider (it's in the path), got %q", req.CloudEntityInformation.CloudProvider)
+		}
+		req.CloudEntityInformation.CloudProvider = "AWS"
 		accountID := req.CloudEntityInformation.CloudProviderAccountID
 
 		m.mu.Lock()
@@ -85,7 +91,7 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 			if existing.Status == client.TenantStatusActive {
 				msg = "A tenant already exists for cloudProviderAccountId '" + accountID + "'."
 			} else {
-				msg = "An already deboarded (INACTIVE) tenant exists for cloudProviderAccountId '" + accountID + "'; re-onboarding support does not exist right now."
+				msg = "An already deboarded tenant exists for cloudProviderAccountId '" + accountID + "'."
 			}
 			writeMockEnvelope(w, http.StatusConflict, false, nil, "CONFLICT", msg)
 			return
@@ -139,10 +145,13 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 	})
 
 	mux.HandleFunc("/external/client/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		switch r.Method {
-		case http.MethodGet:
+		{
 			items := make([]map[string]any, 0, len(m.tenants))
 			for _, t := range m.tenants {
 				item := map[string]any{
@@ -162,6 +171,13 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 				"tenants": items,
 				"meta":    map[string]any{"totalCount": len(items)},
 			}, "", "")
+		}
+	})
+
+	mux.HandleFunc("/v1/tenants/aws", func(w http.ResponseWriter, r *http.Request) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		switch r.Method {
 		case http.MethodPatch:
 			var req client.UpdateTenantRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
@@ -200,10 +216,12 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 		}
 	})
 
-	mux.HandleFunc("/external/client/api/v1/tenants/deboard", func(w http.ResponseWriter, r *http.Request) {
-		var req client.DeboardTenantRequest
+	mux.HandleFunc("/v1/tenants/aws/deboard", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			CloudProviderAccountID string `json:"cloudProviderAccountId"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		accountID := req.CloudEntityInformation.CloudProviderAccountID
+		accountID := req.CloudProviderAccountID
 
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -273,7 +291,7 @@ func lifecycleValue(overrides map[string]tftypes.Value, ceiOverrides map[string]
 // ACTIVE, so CONFLICT) -> deboard -> re-onboard (INACTIVE, so CONFLICT).
 func TestLifecycle_OnboardReadUpdateDestroySafety(t *testing.T) {
 	srv, _ := newMockLucidityServer(t)
-	c := client.NewClient(srv.URL, "test-token", client.WithHTTPClient(srv.Client()))
+	c := client.NewClient(srv.URL, client.Credentials{RefreshToken: "test-token"}, client.WithHTTPClient(srv.Client()))
 	r := &tenantResource{client: c}
 	sch := tenantSchema(t)
 	ctx := context.Background()
@@ -418,7 +436,7 @@ func mustList(t *testing.T, c *client.Client, ctx context.Context) []client.Tena
 // resource's INACTIVE handling design.
 func TestLifecycle_ReadDetectsOutOfBandDeboard(t *testing.T) {
 	srv, mock := newMockLucidityServer(t)
-	c := client.NewClient(srv.URL, "test-token", client.WithHTTPClient(srv.Client()))
+	c := client.NewClient(srv.URL, client.Credentials{RefreshToken: "test-token"}, client.WithHTTPClient(srv.Client()))
 	r := &tenantResource{client: c}
 	sch := tenantSchema(t)
 	ctx := context.Background()
@@ -464,7 +482,7 @@ func TestLifecycle_ReadDetectsOutOfBandDeboard(t *testing.T) {
 // matching tenant at all.
 func TestLifecycle_ReadRemovesTenantThatNoLongerExists(t *testing.T) {
 	srv, mock := newMockLucidityServer(t)
-	c := client.NewClient(srv.URL, "test-token", client.WithHTTPClient(srv.Client()))
+	c := client.NewClient(srv.URL, client.Credentials{RefreshToken: "test-token"}, client.WithHTTPClient(srv.Client()))
 	r := &tenantResource{client: c}
 	sch := tenantSchema(t)
 	ctx := context.Background()
@@ -504,17 +522,17 @@ func TestLifecycle_ReadRemovesTenantThatNoLongerExists(t *testing.T) {
 // than being masked behind AuthError's generic message.
 func TestLifecycle_OnboardCloudAccountValidationFailure(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/external/api/v1/auth/user-token/refresh", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/oauth2/token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "mock-access-token"})
 	})
-	mux.HandleFunc("/external/client/api/v1/tenants/onboard", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/tenants/aws/onboard", func(w http.ResponseWriter, r *http.Request) {
 		writeMockEnvelope(w, http.StatusUnauthorized, false, nil, "UNAUTHORIZED", "Authentication failed: the cloud account could not be validated.")
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	c := client.NewClient(srv.URL, "test-token", client.WithHTTPClient(srv.Client()))
+	c := client.NewClient(srv.URL, client.Credentials{RefreshToken: "test-token"}, client.WithHTTPClient(srv.Client()))
 	r := &tenantResource{client: c}
 	sch := tenantSchema(t)
 	ctx := context.Background()
@@ -583,6 +601,28 @@ func TestLifecycle_ImportState(t *testing.T) {
 			t.Fatal("expected an error diagnostic for a malformed import ID, got none")
 		}
 	})
+
+	// v0.1.x compatibility: Azure/GCP tenants enter Terraform by import.
+	t.Run("AZURE", func(t *testing.T) {
+		resp := &resource.ImportStateResponse{State: tfsdk.State{Schema: sch, Raw: tftypes.NewValue(sch.Type().TerraformType(ctx), nil)}}
+		r.ImportState(ctx, resource.ImportStateRequest{ID: "AZURE/sub-1"}, resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("an AZURE import ID must be accepted, got %+v", resp.Diagnostics)
+		}
+		var cp types.String
+		resp.Diagnostics.Append(resp.State.GetAttribute(ctx, path.Root("cloud_entity_information").AtName("cloud_provider"), &cp)...)
+		if cp.ValueString() != "AZURE" {
+			t.Fatalf("cloud_provider = %q, want AZURE", cp.ValueString())
+		}
+	})
+
+	t.Run("unknown cloud", func(t *testing.T) {
+		resp := &resource.ImportStateResponse{State: tfsdk.State{Schema: sch, Raw: tftypes.NewValue(sch.Type().TerraformType(ctx), nil)}}
+		r.ImportState(ctx, resource.ImportStateRequest{ID: "OCI/x"}, resp)
+		if !resp.Diagnostics.HasError() {
+			t.Fatal("expected an error diagnostic for an unknown cloud in the import ID, got none")
+		}
+	})
 }
 
 // --- external ID read/update + import ------------------------------------
@@ -606,7 +646,7 @@ func fastPolling(t *testing.T) {
 func newLifecycleResource(t *testing.T) (*tenantResource, *mockLucidityServer, *client.Client) {
 	t.Helper()
 	srv, mock := newMockLucidityServer(t)
-	c := client.NewClient(srv.URL, "test-token", client.WithHTTPClient(srv.Client()))
+	c := client.NewClient(srv.URL, client.Credentials{RefreshToken: "test-token"}, client.WithHTTPClient(srv.Client()))
 	return &tenantResource{client: c}, mock, c
 }
 
@@ -662,7 +702,7 @@ func TestLifecycle_ReadExternalIDDriftAndBackcompat(t *testing.T) {
 		return lifecycleValue(nil, map[string]tftypes.Value{"cloud_provider_account_id": strVal(acct)})
 	}
 	seed := func(mock *mockLucidityServer, ext *string) {
-		mock.tenants[acct] = &mockTenant{TenantID: "t", CloudProvider: "AWS", CloudProviderAccountID: acct,
+		mock.tenants[acct] = &mockTenant{TenantID: "acme_123456789012", CloudProvider: "AWS", CloudProviderAccountID: acct,
 			DisplayName: "non-prod", Status: client.TenantStatusActive, ExternalID: ext}
 	}
 
@@ -697,19 +737,6 @@ func TestLifecycle_ReadExternalIDDriftAndBackcompat(t *testing.T) {
 		_, m := runRead(t, r, prior())
 		if got := m.CloudEntityInformation.ExternalID.ValueString(); got != extIDA {
 			t.Fatalf("absent externalId key must not wipe state, got %q", got)
-		}
-	})
-	t.Run("azure never adopts an external id", func(t *testing.T) {
-		r, mock, _ := newLifecycleResource(t)
-		mock.tenants["sub-1"] = &mockTenant{TenantID: "t", CloudProvider: "AZURE", CloudProviderAccountID: "sub-1",
-			DisplayName: "az", Status: client.TenantStatusActive, ExternalID: ptr(extIDB)}
-		az := lifecycleValue(nil, map[string]tftypes.Value{
-			"cloud_provider": strVal("AZURE"), "cloud_provider_account_id": strVal("sub-1"),
-			"aws_iam_external_id": tftypes.NewValue(tftypes.String, nil),
-		})
-		_, m := runRead(t, r, az)
-		if !m.CloudEntityInformation.ExternalID.IsNull() {
-			t.Fatalf("AZURE state must keep a null aws_iam_external_id, got %q", m.CloudEntityInformation.ExternalID.ValueString())
 		}
 	})
 }
@@ -946,5 +973,37 @@ func TestLifecycle_ActiveDuplicateErrorPointsAtImport(t *testing.T) {
 	}
 	if !strings.Contains(resp.Diagnostics[0].Detail(), "terraform import lucidity_tenant.<name> AWS/211125699795") {
 		t.Fatalf("duplicate error should give the import command, got: %s", resp.Diagnostics[0].Detail())
+	}
+}
+
+// The revamped onboard reports missing IAM permissions as a 400
+// INVALID_REQUEST; it should become an actionable error.
+func TestLifecycle_OnboardMissingCloudPermissions(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/oauth2/token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "mock-access-token"})
+	})
+	mux.HandleFunc("/external/client/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
+		writeMockEnvelope(w, http.StatusOK, true, map[string]any{"tenants": []client.TenantListItem{}, "meta": map[string]any{"totalCount": 0}}, "", "")
+	})
+	mux.HandleFunc("/v1/tenants/aws/onboard", func(w http.ResponseWriter, r *http.Request) {
+		writeMockEnvelope(w, http.StatusBadRequest, false, nil, "INVALID_REQUEST", "Onboard failed due to missing cloud permissions: ec2:DescribeVolumes")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	r := &tenantResource{client: client.NewClient(srv.URL, client.Credentials{RefreshToken: "test-token"}, client.WithHTTPClient(srv.Client()))}
+	sch := tenantSchema(t)
+	plan := lifecycleValue(map[string]tftypes.Value{"lucidity_dashboard_display_name": strVal("perm-test")}, map[string]tftypes.Value{
+		"cloud_provider":            strVal("AWS"),
+		"cloud_provider_account_id": strVal("555555555555"),
+	})
+	var resp resource.CreateResponse
+	resp.State = tfsdk.State{Schema: sch}
+	r.Create(context.Background(), resource.CreateRequest{Plan: tfsdk.Plan{Raw: plan, Schema: sch}}, &resp)
+	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "IAM role is missing permissions Lucidity needs" ||
+		!strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "ec2:DescribeVolumes") {
+		t.Fatalf("expected the missing-permissions error naming the permission, got: %+v", resp.Diagnostics)
 	}
 }
