@@ -78,6 +78,17 @@ refresh tokens keep working.
   allows, including the `lucidity-<uuid>` values the Lucidity dashboard
   generates. v0.1.x accepted only a plain UUID, so a tenant set up with the
   dashboard's external ID couldn't be managed in Terraform.
+- `lucidity_tenant`: when Lucidity's check of the IAM role fails during
+  onboarding (500 `Tenant PermissionCheck Failed`), the apply fails at once
+  and lists what to check. It used to re-list tenants for over two minutes
+  and report an unknown outcome. The same failure on an update now explains
+  the likely cause.
+- `lucidity_tenant`: onboarding an AWS account that is linked to another
+  Lucidity account says so, instead of only suggesting `terraform import`.
+- A service account that can sign in but has no role on any tenant gets an
+  error saying so, instead of one blaming its client ID or secret.
+- `lucidity_service_account`: creating one with a deleted service account's
+  name says the name can't be reused, instead of "already exists".
 
 ## [0.1.7] - 2026-10-10
 

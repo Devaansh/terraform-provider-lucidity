@@ -327,7 +327,11 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 			if apiErr := cloudAccountValidationError(status, respBody); apiErr != nil {
 				return apiErr
 			}
-			return AuthError{ServiceAccount: c.tokens.credentials.IsServiceAccount()}
+			return AuthError{
+				ServiceAccount: c.tokens.credentials.IsServiceAccount(),
+				AfterLogin:     true,
+				RequestID:      bestEffortRequestID(respBody),
+			}
 		case status >= 500:
 			if !retry5xx || attempt >= maxRetryAttempts-1 {
 				return parseErrorBody(status, respBody)

@@ -221,10 +221,11 @@ func (r *serviceAccountResource) Create(ctx context.Context, req resource.Create
 		return
 	}
 
-	// Check the name first. The API answers a duplicate name with a 500,
-	// the same status as a lost response, so after the POST the two can't
-	// be told apart: without this check an error could "adopt" someone
-	// else's existing service account and overwrite its roles.
+	// Check the name first. The API has answered a duplicate name with a
+	// 500 (now a 409, seen live), the same status as a lost response, so
+	// after the POST the two can't be told apart: without this check an
+	// error could "adopt" someone else's existing service account and
+	// overwrite its roles.
 	accounts, err := r.client.ListServiceAccounts(ctx)
 	if err != nil {
 		serviceAccountError(&resp.Diagnostics, "Unable to check existing Lucidity service accounts", err)
@@ -238,6 +239,13 @@ func (r *serviceAccountResource) Create(ctx context.Context, req resource.Create
 
 	sa, err := r.client.CreateServiceAccount(ctx, name, plan.Description.ValueString())
 	if err != nil {
+		// The list above had no such name, so it belonged to a deleted one.
+		var apiErr *client.APIError
+		if errors.As(err, &apiErr) && apiErr.HTTPStatus == http.StatusConflict {
+			resp.Diagnostics.AddError("Service account name can't be reused",
+				fmt.Sprintf("%s. No current service account is named %q, so the name most likely belonged to a deleted one. Lucidity keeps deleted names reserved: choose another name.", err, name))
+			return
+		}
 		if !client.IsOutcomeUnknown(ctx, err) {
 			serviceAccountError(&resp.Diagnostics, "Unable to create Lucidity service account", err)
 			return

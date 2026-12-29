@@ -41,6 +41,12 @@ const ServiceAccountAuthFailedMessage = "authentication failed (401). Lucidity r
 	"the client ID or secret may be wrong, the credential may be revoked or expired, " +
 	"or the service account may be disabled or deleted. Check the service account in the Lucidity dashboard, or create a new credential for it there."
 
+// ServiceAccountNoAccessMessage is the diagnostic text when the token
+// endpoint accepted a service account but the API still answers 401. Seen
+// live for a service account with no role on any tenant.
+const ServiceAccountNoAccessMessage = "Lucidity accepted the service account credentials but refused the call (401). " +
+	"This happens when the service account has no role on any tenant: give it a role (permissions on lucidity_service_account, or in the Lucidity dashboard) and try again."
+
 // AuthError is returned whenever the credentials are rejected, whether by
 // the token endpoint directly or after a forced refresh+retry on a 401 from
 // another endpoint.
@@ -48,9 +54,20 @@ type AuthError struct {
 	// ServiceAccount is true when the rejected credentials were client
 	// credentials rather than a refresh token.
 	ServiceAccount bool
+	// AfterLogin is true when the token endpoint accepted the credentials
+	// and another endpoint then answered 401, even with a fresh token.
+	AfterLogin bool
+	// RequestID identifies the refused call, when Lucidity returned one.
+	RequestID string
 }
 
 func (e AuthError) Error() string {
+	if e.ServiceAccount && e.AfterLogin {
+		if e.RequestID != "" {
+			return ServiceAccountNoAccessMessage + " (requestId=" + e.RequestID + ")"
+		}
+		return ServiceAccountNoAccessMessage
+	}
 	if e.ServiceAccount {
 		return ServiceAccountAuthFailedMessage
 	}

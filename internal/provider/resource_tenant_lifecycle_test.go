@@ -58,8 +58,11 @@ type mockLucidityServer struct {
 	// "500-created" = create then answer 500; "500-created-other" = create
 	// with someone else's display name / external ID, then answer 500;
 	// "500-inactive" = create as INACTIVE then answer 500; "500-lost" =
-	// answer 500 without creating; "drop-created" = create then close the
-	// connection without a response.
+	// answer 500 without creating; "500-permission-check" = the same, with
+	// the message Lucidity sends when its check of the IAM role fails;
+	// "409-elsewhere" = the account belongs to another Lucidity account, so
+	// List never shows it; "drop-created" = create then close the connection
+	// without a response.
 	onboardFault string
 	onboardCalls int
 	getByIDCalls int
@@ -104,6 +107,14 @@ func newMockLucidityServer(t *testing.T) (*httptest.Server, *mockLucidityServer)
 		fault := m.onboardFault
 		if fault == "500-lost" {
 			writeMockEnvelope(w, http.StatusInternalServerError, false, nil, "INTERNAL_ERROR", "boom")
+			return
+		}
+		if fault == "500-permission-check" {
+			writeMockEnvelope(w, http.StatusInternalServerError, false, nil, "INTERNAL_ERROR", "Tenant PermissionCheck Failed")
+			return
+		}
+		if fault == "409-elsewhere" {
+			writeMockEnvelope(w, http.StatusConflict, false, nil, "CONFLICT", "A tenant already exists for cloudProviderAccountId '"+accountID+"'.")
 			return
 		}
 		var extID *string
@@ -1001,6 +1012,66 @@ func TestLifecycle_OnboardUnknownOutcome_NotFoundRecommendsActions(t *testing.T)
 	}
 	if !resp.State.Raw.IsNull() {
 		t.Fatal("no state may be saved when the tenant was not found")
+	}
+}
+
+// Lucidity answers 500 "Tenant PermissionCheck Failed" when it can't assume
+// the role or the role lacks permissions. Nothing is created, so Create
+// fails at once instead of re-listing for minutes.
+func TestLifecycle_OnboardPermissionCheckFailedIsDefinite(t *testing.T) {
+	r, mock, _ := newLifecycleResource(t)
+	mock.onboardFault = "500-permission-check"
+
+	start := time.Now() // no fastPolling: polling would take minutes
+	resp, _ := runCreate(t, r, onboardPlan("121212121212"))
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("Create took %s: it must not poll List", took)
+	}
+	if !hasDiag(resp.Diagnostics, "Lucidity's check of the IAM role failed") {
+		t.Fatalf("expected the role-check error, got: %+v", resp.Diagnostics)
+	}
+	detail := resp.Diagnostics[0].Detail()
+	for _, want := range []string{"No tenant was created", "aws_iam_external_id", "aws_iam_role_name", "permissions", "requestId=mock-request-id"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("diagnostic missing %q: %s", want, detail)
+		}
+	}
+	if mock.onboardCalls != 1 || !resp.State.Raw.IsNull() {
+		t.Fatalf("want one onboard call and no state, got %d calls", mock.onboardCalls)
+	}
+}
+
+// A 409 for an account this Lucidity account doesn't list: it is linked to
+// another Lucidity account, where import can't reach it.
+func TestLifecycle_OnboardConflictElsewhere(t *testing.T) {
+	r, mock, _ := newLifecycleResource(t)
+	mock.onboardFault = "409-elsewhere"
+
+	resp, _ := runCreate(t, r, onboardPlan("131313131313"))
+	if !hasDiag(resp.Diagnostics, "Tenant already exists") {
+		t.Fatalf("expected the conflict error, got: %+v", resp.Diagnostics)
+	}
+	detail := resp.Diagnostics[0].Detail()
+	for _, want := range []string{"another Lucidity account", "Two resources", "terraform import", "requestId=mock-request-id"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("diagnostic missing %q: %s", want, detail)
+		}
+	}
+}
+
+// An update Lucidity re-validates against AWS answers a bare 500 when it
+// can't assume the role; a rename has no such cause.
+func TestHandleUpdateError_500OnRoleChange(t *testing.T) {
+	err := &client.APIError{HTTPStatus: 500, Code: "INTERNAL_ERROR", Message: "Internal Server Error", RequestID: "r-1"}
+	var d diag.Diagnostics
+	handleUpdateError(&d, err, "123456789012", true)
+	if len(d) != 1 || !strings.Contains(d[0].Detail(), "trust policy") || !strings.Contains(d[0].Detail(), "apply` again") || !strings.Contains(d[0].Detail(), "r-1") {
+		t.Fatalf("expected the role hint and requestId, got %+v", d)
+	}
+	var d2 diag.Diagnostics
+	handleUpdateError(&d2, err, "123456789012", false)
+	if len(d2) != 1 || strings.Contains(d2[0].Detail(), "trust policy") {
+		t.Fatalf("a rename must not get the role hint, got %+v", d2)
 	}
 }
 

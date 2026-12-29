@@ -451,7 +451,7 @@ func (r *tenantResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 
 	if _, err := r.client.OnboardTenant(ctx, onboardReq); err != nil {
-		if !client.IsOutcomeUnknown(ctx, err) {
+		if isPermissionCheckFailure(err) || !client.IsOutcomeUnknown(ctx, err) {
 			handleOnboardError(&resp.Diagnostics, err, accountID)
 			return
 		}
@@ -943,9 +943,34 @@ func addExistingTenantError(diags *diag.Diagnostics, existing client.TenantListI
 	)
 }
 
+// isPermissionCheckFailure reports Lucidity's 500 "Tenant PermissionCheck
+// Failed". Unlike other 5xx it is a definite outcome: live, the check runs
+// before the tenant is created. The API doc promises a 400 naming the
+// missing permissions instead.
+func isPermissionCheckFailure(err error) bool {
+	var apiErr *client.APIError
+	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.Message), "permissioncheck failed")
+}
+
 func handleOnboardError(diags *diag.Diagnostics, err error, accountID string) {
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) {
+		if isPermissionCheckFailure(err) {
+			diags.AddError(
+				"Lucidity's check of the IAM role failed",
+				fmt.Sprintf(
+					"Lucidity could not use the IAM role for cloud account %s and did not say why (requestId=%s): %s. No tenant was created.\n\n"+
+						"Check that:\n"+
+						"  1. aws_iam_role_name is an existing role in that account (the name only, not the ARN).\n"+
+						"  2. The role's trust policy allows Lucidity's AWS account, and its sts:ExternalId matches aws_iam_external_id.\n"+
+						"  3. aws_iam_policy_name is the policy on that role, and it grants all the permissions Lucidity needs. If you deliberately use a custom permission set, set skip_cloud_permission_check = true.\n"+
+						"  4. Recent IAM changes have had a minute or two to take effect.\n\n"+
+						"Then run `terraform apply` again.",
+					accountID, apiErr.RequestID, apiErr.Message,
+				),
+			)
+			return
+		}
 		switch apiErr.Code {
 		case "CONFLICT":
 			// Defense-in-depth backstop for the race window between the
@@ -967,7 +992,10 @@ func handleOnboardError(diags *diag.Diagnostics, err error, accountID string) {
 			diags.AddError(
 				"Tenant already exists",
 				fmt.Sprintf(
-					"A tenant already exists for cloud account %s (requestId=%s). Either it was onboarded earlier (a previous apply that failed or timed out after the tenant was created, or outside Terraform) — run `terraform import lucidity_tenant.<name> AWS/%s` then `terraform apply` — or two resources in your configuration target the same account (e.g. a for_each key collision).",
+					"Lucidity already has a tenant for cloud account %s (requestId=%s), but it was not among this Lucidity account's tenants just before this call. Possible causes:\n"+
+						"  1. It is linked to another Lucidity account. Terraform can't import or change it from here: ask an admin of that account, or Lucidity support (support@lucidity.cloud).\n"+
+						"  2. Two resources in your configuration target the same account (e.g. a for_each key collision): remove the duplicate.\n"+
+						"  3. It was onboarded moments ago: run `terraform import lucidity_tenant.<name> AWS/%s`, then `terraform apply`.",
 					accountID, apiErr.RequestID, accountID,
 				),
 			)
@@ -1064,6 +1092,19 @@ func handleUpdateError(diags *diag.Diagnostics, err error, accountID string, val
 			diags.AddError(
 				"Lucidity tenant is not ACTIVE",
 				fmt.Sprintf("The tenant for cloud account %s is not ACTIVE and cannot be updated (requestId=%s): %s", accountID, apiErr.RequestID, apiErr.Message),
+			)
+			return
+		}
+		// Live, a wrong external ID comes back as a bare 500.
+		if validatesCloudAccount && apiErr.HTTPStatus >= 500 {
+			diags.AddError(
+				"Lucidity API error updating tenant",
+				fmt.Sprintf(
+					"%s\n\nLucidity checks the IAM role when the role, policy or external ID changes, and answers this way when it can't use the role. "+
+						"Check that the role exists in cloud account %s, that its trust policy's sts:ExternalId matches aws_iam_external_id, and that aws_iam_policy_name is the policy on it. "+
+						"When rotating the external ID, update the trust policy first. AWS can take a minute to apply an IAM change: if you just made one, run `terraform apply` again.",
+					apiErr.Error(), accountID,
+				),
 			)
 			return
 		}

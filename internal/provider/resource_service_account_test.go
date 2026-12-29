@@ -31,6 +31,7 @@ type mockSAServer struct {
 	calls        []string        // "METHOD path body"
 	failCreate   int             // status to return after a successful create (0 = none)
 	rejectCreate bool            // POST fails with a 500 and creates nothing (e.g. a reserved name)
+	nameReserved bool            // POST fails with a 409: a deleted account had the name
 	forbidden    bool            // every write gets 403, as for a service account token
 	rejectPatch  bool            // PATCH fails with a 400
 	rejectPerms  bool            // PUT permissions fails with a 400
@@ -80,6 +81,10 @@ func newMockSAServer(t *testing.T) (*client.Client, *mockSAServer) {
 			}
 			if m.rejectCreate {
 				writeMockEnvelope(w, http.StatusInternalServerError, false, nil, "INTERNAL_ERROR", "Internal Server Error")
+				return
+			}
+			if m.nameReserved {
+				writeMockEnvelope(w, http.StatusConflict, false, nil, "CONFLICT", "A service account named '"+req.Name+"' already exists")
 				return
 			}
 			m.next++
@@ -378,6 +383,18 @@ func TestServiceAccountCreate_500NothingCreated(t *testing.T) {
 	m.rejectCreate = true
 	resp := createSA(t, &serviceAccountResource{client: c}, serviceAccountValue(nil))
 	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "names stay reserved") {
+		t.Fatalf("got %+v", resp.Diagnostics)
+	}
+}
+
+// Lucidity says a deleted account's name "already exists", though no list
+// shows it: the error must say the name can't be reused.
+func TestServiceAccountCreate_DeletedNameCantBeReused(t *testing.T) {
+	c, m := newMockSAServer(t)
+	m.nameReserved = true
+	resp := createSA(t, &serviceAccountResource{client: c}, serviceAccountValue(nil))
+	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "Service account name can't be reused" ||
+		!strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "choose another name") || !resp.State.Raw.IsNull() {
 		t.Fatalf("got %+v", resp.Diagnostics)
 	}
 }

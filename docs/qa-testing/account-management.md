@@ -212,45 +212,45 @@ R1.7, R1.13, R1.24, R1.25 and R1.26.
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| R1.1 | Happy path: onboard account A with `skip_cloud_permission_check = false` (default) and a correctly permissioned role | `201`; state has `tenant_id`, `status = ACTIVE`; `cloud_entity_name` filled after refresh | Not run | | Retests Open Q8 (`500 Tenant PermissionCheck Failed` on legacy). If it still fails, rerun with `true` and log both |
-| R1.2 | Onboard with a role missing some Lucidity permissions, check enabled | Fails with the revamped `400`: an actionable error listing the missing permissions | Not run | | New handling in this release |
-| R1.3 | Onboard with a wrong `aws_iam_external_id` (valid UUID, not in the trust policy) | Fails: cloud account could not be validated; nothing created in Lucidity | Not run | | |
-| R1.4 | `cloud_provider = "AZURE"` on a new resource; separately, AWS with the AWS fields left out | AZURE: apply fails with "Onboarding is AWS-only for now" (pointing at import), before any API call. AWS fields missing: `terraform validate` fails | Not run |  |  |
+| R1.1 | Happy path: onboard account A with `skip_cloud_permission_check = false` (default) and a correctly permissioned role | `201`; state has `tenant_id`, `status = ACTIVE`; `cloud_entity_name` filled after refresh | Pass | 2026-12-29 | Live on t1: 201 in 4s, next plan clean. The role was built like the dashboard's, with an inline policy |
+| R1.2 | Onboard with a role missing some Lucidity permissions, check enabled | Fails with the revamped `400`: an actionable error listing the missing permissions | Pass | 2026-12-29 | Live, after a fix: fails in 1s with the checks to make; nothing created. Lucidity answers 500 `Tenant PermissionCheck Failed`, not the documented 400 naming the permissions. Before the fix: 2m16s, then "outcome unknown" |
+| R1.3 | Onboard with a wrong `aws_iam_external_id` (valid UUID, not in the trust policy) | Fails: cloud account could not be validated; nothing created in Lucidity | Pass | 2026-12-29 | Live, after a fix: same 500 and same error as R1.2; nothing created |
+| R1.4 | `cloud_provider = "AZURE"` on a new resource; separately, AWS with the AWS fields left out | AZURE: apply fails with "Onboarding is AWS-only for now" (pointing at import), before any API call. AWS fields missing: `terraform validate` fails | Partial | 2026-12-29 | Live on t1: AZURE rejected with no API call. Missing AWS fields not repeated live |
 | R1.5 | Onboard with `aws_org_root_id` set | Accepted (as on legacy, 1.1.1) | Not run | | |
-| R1.6 | Onboard an account that's already ACTIVE (second resource or second workspace) | Clear "already exists and is ACTIVE" error, no side effects | Not run | | |
+| R1.6 | Onboard an account that's already ACTIVE (second resource or second workspace) | Clear "already exists and is ACTIVE" error, no side effects | Pass | 2026-12-29 | Live on t1, second resource: refused by the pre-check, no onboard call |
 | R1.7 | Onboard an account that's INACTIVE (after R1.24) | Pre-check error with the support-contact message; also confirm the revamped "already deboarded" conflict is recognised if the pre-check is bypassed | Not run | | Run after R1.24 |
 | R1.8 | Onboard account B in the same apply as a display name change on account A | Both succeed; no rate-limit or ordering errors | Not run | | Mixed concurrent operations; account B is needed for R1.24 |
-| R1.9 | Immediately after onboard, `terraform plan` | "No changes". If the list lags (the v0.1 run saw 45–120 s), record it | Not run | | |
+| R1.9 | Immediately after onboard, `terraform plan` | "No changes". If the list lags (the v0.1 run saw 45–120 s), record it | Pass | 2026-12-29 | Live: clean at once, no list lag seen |
 
 ### R1.2 Refresh, drift and update
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| R1.10 | `TF_LOG=DEBUG terraform plan` on account A | Refresh calls `GET /v1/tenants/{tenantId}`, not the list; "No changes" | Not run | | |
-| R1.11 | Change the display name in the dashboard, then `plan` | Plan shows the display name changing back to config, in place | Not run | | |
-| R1.12 | Change the external ID outside Terraform (if the dashboard or API allows), then `plan` | Drift shown; apply sets it back in place | Not run | | |
+| R1.10 | `TF_LOG=DEBUG terraform plan` on account A | Refresh calls `GET /v1/tenants/{tenantId}`, not the list; "No changes" | Pass | 2026-12-29 | Live: refresh calls `GET /v1/tenants/{tenantId}` |
+| R1.11 | Change the display name in the dashboard, then `plan` | Plan shows the display name changing back to config, in place | Pass | 2026-12-29 | Live, name changed through the API: shown as drift, set back in place |
+| R1.12 | Change the external ID outside Terraform (if the dashboard or API allows), then `plan` | Drift shown; apply sets it back in place | Pass | 2026-12-29 | Live, external ID changed through the API: shown as drift, in place |
 | R1.13 | After R1.24, import account B (now INACTIVE) and `plan` | INACTIVE handling: kept in state, `status = INACTIVE`, error with the support message and the `terraform state rm` escape hatch | Not run | | Run after R1.24; no extra account needed |
-| R1.14 | Change `lucidity_dashboard_display_name` | In-place update; dashboard shows the new name; next plan clean | Not run | | |
-| R1.15 | Change `aws_iam_role_name` and `aws_iam_policy_name` to the second role/policy | In-place, single `PATCH`; next plan clean | Not run | | |
-| R1.16 | Rotate `aws_iam_external_id`: update the trust policy first, then apply | In-place update (no replace), Lucidity re-validates successfully | Not run | | New in this release |
-| R1.17 | Change `cloud_provider_account_id` | Plan shows replace; apply blocked by delete protection before any API call | Not run | | |
+| R1.14 | Change `lucidity_dashboard_display_name` | In-place update; dashboard shows the new name; next plan clean | Pass | 2026-12-29 | Live on t1; not checked in the dashboard |
+| R1.15 | Change `aws_iam_role_name` and `aws_iam_policy_name` to the second role/policy | In-place, single `PATCH`; next plan clean | Pass | 2026-12-29 | Live on t1: inline-policy role to managed-policy role and back; next plan clean |
+| R1.16 | Rotate `aws_iam_external_id`: update the trust policy first, then apply | In-place update (no replace), Lucidity re-validates successfully | Pass | 2026-12-29 | Live, `lucidity-<uuid>` to a plain UUID and back. AWS took 10 to 20s to apply the trust policy; until then Lucidity answers 500 and the error now says to re-apply |
+| R1.17 | Change `cloud_provider_account_id` | Plan shows replace; apply blocked by delete protection before any API call | Pass | 2026-12-29 | Live: replace planned, blocked by delete protection |
 
 ### R1.3 Import and data source
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| R1.18 | `terraform import lucidity_tenant.x AWS/<account A>` into a fresh state | Import succeeds with the warning; `aws_iam_external_id` read back; next plan shows only the config-assumed fields (no replace) | Not run | | Improves on 2.8: external ID is no longer lost |
+| R1.18 | `terraform import lucidity_tenant.x AWS/<account A>` into a fresh state | Import succeeds with the warning; `aws_iam_external_id` read back; next plan shows only the config-assumed fields (no replace) | Pass | 2026-12-29 | Live on t1: external ID read back; next plan is in-place only |
 | R1.19 | Import `AZURE/<subscription>` (or `GCP/<project>`) of a tenant that exists on the test account | Import succeeds; `cloud_provider = AZURE`; next plan clean with the AWS-only fields unset | Not run |  | Needs an Azure or GCP tenant on the account; if there is none, Blocked (unit tests cover the path) |
-| R1.20 | Import an account that isn't a tenant | "Cannot import non-existent remote object" | Not run | | |
-| R1.21 | `lucidity_tenants` on the test account | Lists every tenant of every cloud (AWS, Azure, GCP), ACTIVE first; fields match the dashboard | Not run | | AWS-only applies to the resource, not the data source |
+| R1.20 | Import an account that isn't a tenant | "Cannot import non-existent remote object" | Pass | 2026-12-29 | Live |
+| R1.21 | `lucidity_tenants` on the test account | Lists every tenant of every cloud (AWS, Azure, GCP), ACTIVE first; fields match the dashboard | Pass | 2026-12-29 | Live, one AWS tenant only: no Azure or GCP tenant on the test account |
 | R1.22 | Copy the Registry example (`examples/resources/lucidity_tenant/resource.tf`) as a new customer would | `terraform validate` passes unchanged; apply works once the placeholders are filled in | Not run | | |
 
 ### R1.4 Destroy and upgrade
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| R1.23 | Destroy with protection on; then protection off with `forget` | First: hard error, no API call. Second: removed from state, tenant still ACTIVE, warning | Not run | | Account A, so it stays usable |
+| R1.23 | Destroy with protection on; then protection off with `forget` | First: hard error, no API call. Second: removed from state, tenant still ACTIVE, warning | Pass | 2026-12-29 | Live: blocked with protection on; `forget` leaves the tenant ACTIVE with a warning, and it re-imports cleanly |
 | R1.24 | Destroy account B with protection off and `deboard` | Revamped deboard call; tenant INACTIVE in the dashboard and in `lucidity_tenants`; IAM untouched | Not run | | **Irreversible** |
-| R1.25 | Upgrade: onboard account C with **v0.1.7**, then switch to the v0.2.0 build and `plan` | No errors and no changes, or only the expected ones (e.g. `aws_iam_external_id` read back) | Not run | | Drop-in upgrade |
+| R1.25 | Upgrade: onboard account C with **v0.1.7**, then switch to the v0.2.0 build and `plan` | No errors and no changes, or only the expected ones (e.g. `aws_iam_external_id` read back) | Partial | 2026-12-29 | Live: tenant imported with v0.1.7 instead of onboarded; the new version plans only in-place changes |
 | R1.26 | Upgrade with a v0.1.7 config that sets `azure_service_principal_id` / `azure_directory_id` or `cloud_provider = "AZURE"` (an imported Azure tenant) | Works unchanged: `plan` shows no changes; an update of `azure_directory_id` goes to the Public Tenant API `PATCH` | Not run |  | Needs an ACTIVE Azure tenant; otherwise run only the validate step |
-| R1.27 | Onboard, and separately import, with the external ID the dashboard generates (`lucidity-<uuid>`) | Works: accepted at validate, sent unchanged, no diff after import | Not run | | v0.1.x rejected it at validate |
+| R1.27 | Onboard, and separately import, with the external ID the dashboard generates (`lucidity-<uuid>`) | Works: accepted at validate, sent unchanged, no diff after import | Pass | 2026-12-29 | Live on t1: onboard and import both work, no external ID diff. v0.1.7 rejects the same value at validate |

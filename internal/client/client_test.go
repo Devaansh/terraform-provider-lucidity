@@ -369,18 +369,28 @@ func TestClient_AuthorizationForm(t *testing.T) {
 	}
 }
 
-// After the forced refresh, a second 401 for a service account reports the
-// service account message, not the refresh-token one.
-func TestClient_401AfterRetryNamesServiceAccount(t *testing.T) {
+// Login worked but the API still answers 401: for a service account that
+// means it has no role on any tenant, not that the credentials are wrong.
+func TestClient_401AfterLoginForServiceAccount(t *testing.T) {
 	var refreshCalls int32
 	srv := newMockServer(t, &refreshCalls, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"UNAUTHORIZED","message":"Unauthorized"},"requestId":"req-9"}`))
 	})
 	defer srv.Close()
 
 	c := NewClient(srv.URL, Credentials{ClientID: "svc-1", ClientSecret: "s"}, WithHTTPClient(srv.Client()), withRetryBaseDelay(time.Millisecond))
 	err := c.Do(context.Background(), http.MethodGet, protectedPath, nil, nil)
-	if err == nil || err.Error() != ServiceAccountAuthFailedMessage {
-		t.Fatalf("got %v, want the service account auth-failed message", err)
+	var authErr AuthError
+	if !errors.As(err, &authErr) || !authErr.ServiceAccount {
+		t.Fatalf("got %v, want an AuthError for a service account", err)
+	}
+	for _, want := range []string{"401", "accepted the service account credentials", "role", "requestId=req-9"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message missing %q: %s", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Errorf("message must not blame the secret: %s", err)
 	}
 }
