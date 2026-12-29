@@ -6,7 +6,7 @@ resource "lucidity_tenant" "example" {
 
   cloud_entity_information {
     cloud_provider_account_id = "123456789012"
-    aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111" # generate your own; must match the IAM role's trust policy
+    aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111" # from the Lucidity dashboard, or your own; must match the IAM role's trust policy
     aws_iam_role_name         = "LucidityRole"
     aws_iam_policy_name       = "LucidityPolicy"
   }

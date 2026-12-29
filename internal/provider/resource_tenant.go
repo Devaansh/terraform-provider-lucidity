@@ -34,13 +34,12 @@ var (
 	_ resource.ResourceWithModifyPlan     = &tenantResource{}
 )
 
-// uuidPattern validates aws_iam_external_id client-side. Live testing
-// confirmed Lucidity's own onboard API applies no server-side format check
-// on this field at all (a non-UUID string is silently accepted, then only
-// fails much later — and ambiguously — when AssumeRole's trust-policy
-// condition doesn't match). Catching an obvious typo at plan time, before
-// any API call, is strictly better than that ambiguous downstream failure.
-var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+// awsExternalIDPattern is the format AWS allows for sts:ExternalId. Don't
+// narrow it: the Lucidity dashboard generates "lucidity-<uuid>", and
+// customers may use their own values. Lucidity applies no format check, so
+// this catches stray spaces and characters before any API call. The
+// 1224-character limit is separate because Go caps regexp repeats at 1000.
+var awsExternalIDPattern = regexp.MustCompile(`^[A-Za-z0-9_+=,.@:/-]+$`)
 
 // awsAccountIDPattern validates cloud_provider_account_id when
 // cloud_provider is AWS — checked in ValidateConfig, not as a schema
@@ -139,11 +138,12 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					},
 					"aws_iam_external_id": schema.StringAttribute{
 						Optional: true,
-						Description: "AWS only — required for onboarding, ignored for AZURE/GCP. Must be a UUID (Lucidity's own API applies no format check server-side, so this provider validates it client-side to catch typos before any API call). Generate one yourself and put it in your IAM role's trust policy. Lucidity sends it on every AssumeRole so your role only trusts requests carrying it. " +
+						Description: "AWS only — required for onboarding, ignored for AZURE/GCP. Must match the `sts:ExternalId` condition in your IAM role's trust policy. Use the external ID shown in the Lucidity dashboard's AWS setup step (`lucidity-` followed by a UUID) or generate your own, such as a UUID; any value AWS accepts works. Lucidity sends it on every AssumeRole so your role only trusts requests carrying it. " +
 							"Readable and updatable in place: Lucidity returns it from List (so `terraform import` recovers it and drift is detected) and accepts a new value via update. " +
 							"To rotate it, update your IAM role's trust policy FIRST, then change this value — Lucidity re-validates by assuming your role with the new value, and rejects the update if the trust policy doesn't already match.",
 						Validators: []validator.String{
-							stringvalidator.RegexMatches(uuidPattern, "must be a valid UUID (e.g. 8f14e45f-ceea-4331-9f5e-111111111111)"),
+							stringvalidator.LengthBetween(2, 1224),
+							stringvalidator.RegexMatches(awsExternalIDPattern, "may only contain letters, digits and the characters _+=,.@:/- (no spaces)"),
 						},
 					},
 					"aws_iam_role_name": schema.StringAttribute{

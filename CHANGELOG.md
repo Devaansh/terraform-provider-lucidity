@@ -72,6 +72,13 @@ refresh tokens keep working.
   parsed (code, message and details shown) instead of reported as
   `UNKNOWN`.
 
+### Fixed
+
+- `lucidity_tenant`: `aws_iam_external_id` accepts any external ID AWS
+  allows, including the `lucidity-<uuid>` values the Lucidity dashboard
+  generates. v0.1.x accepted only a plain UUID, so a tenant set up with the
+  dashboard's external ID couldn't be managed in Terraform.
+
 ## [0.1.7] - 2026-10-10
 
 _Author: Devaansh Goenka._

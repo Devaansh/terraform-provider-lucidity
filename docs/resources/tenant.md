@@ -21,7 +21,7 @@ resource "lucidity_tenant" "example" {
 
   cloud_entity_information {
     cloud_provider_account_id = "123456789012"
-    aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111" # generate your own; must match the IAM role's trust policy
+    aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111" # from the Lucidity dashboard, or your own; must match the IAM role's trust policy
     aws_iam_role_name         = "LucidityRole"
     aws_iam_policy_name       = "LucidityPolicy"
   }
@@ -66,7 +66,7 @@ Required:
 
 Optional:
 
-- `aws_iam_external_id` (String) AWS only — required for onboarding, ignored for AZURE/GCP. Must be a UUID (Lucidity's own API applies no format check server-side, so this provider validates it client-side to catch typos before any API call). Generate one yourself and put it in your IAM role's trust policy. Lucidity sends it on every AssumeRole so your role only trusts requests carrying it. Readable and updatable in place: Lucidity returns it from List (so `terraform import` recovers it and drift is detected) and accepts a new value via update. To rotate it, update your IAM role's trust policy FIRST, then change this value — Lucidity re-validates by assuming your role with the new value, and rejects the update if the trust policy doesn't already match.
+- `aws_iam_external_id` (String) AWS only — required for onboarding, ignored for AZURE/GCP. Must match the `sts:ExternalId` condition in your IAM role's trust policy. Use the external ID shown in the Lucidity dashboard's AWS setup step (`lucidity-` followed by a UUID) or generate your own, such as a UUID; any value AWS accepts works. Lucidity sends it on every AssumeRole so your role only trusts requests carrying it. Readable and updatable in place: Lucidity returns it from List (so `terraform import` recovers it and drift is detected) and accepts a new value via update. To rotate it, update your IAM role's trust policy FIRST, then change this value — Lucidity re-validates by assuming your role with the new value, and rejects the update if the trust policy doesn't already match.
 - `aws_iam_policy_name` (String) AWS only — required for onboarding, ignored for AZURE/GCP. e.g. "LucidityPolicy". Updatable in-place after onboarding via the tenant update API.
 - `aws_iam_role_name` (String) AWS only — required for onboarding, ignored for AZURE/GCP. The IAM role name only (e.g. "LucidityRole"), not the full ARN — Lucidity builds the ARN for you. Updatable in-place after onboarding via the tenant update API.
 - `azure_directory_id` (String) AZURE only. Azure AD directory (tenant) ID. Only meaningful when updating an imported AZURE tenant (Azure onboarding isn't supported yet). Updatable in place; merged into Lucidity's stored auth details.
