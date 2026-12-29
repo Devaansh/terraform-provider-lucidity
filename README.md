@@ -25,10 +25,30 @@ terraform {
 }
 ```
 
-**Upgrading from v0.1.x:** v0.2.0 is a drop-in upgrade. Existing provider
-blocks, `lucidity_tenant` configurations (AWS, Azure and GCP) and state work
-unchanged, and existing refresh tokens keep working. Change the version
-constraint and run `terraform init -upgrade`.
+## Upgrading from v0.1.x
+
+Your configuration, state and refresh tokens work unchanged.
+
+1. Run `terraform init -upgrade`. The constraint `~> 0.1` already allows
+   v0.2.0; to stay on v0.1.x, use `~> 0.1.7`.
+2. Run `terraform plan`. Expect "No changes".
+
+What differs, and when you need to act:
+
+| Change in v0.2.0 | Do you need to act? |
+|---|---|
+| New API paths on the same host: sign-in is `POST /v1/oauth2/token`, tenants are under `/v1/tenants` | Only if a proxy or firewall allows Lucidity's API by path: allow the new paths before you upgrade |
+| `LUCIDITY_CLIENT_ID` and `LUCIDITY_CLIENT_SECRET` are now read | Only if they are set alongside `LUCIDITY_REFRESH_TOKEN`: unset one type, or sign-in fails |
+| Some error messages are reworded | Only if a script matches their text |
+| `lucidity_dashboard_account_name` and `cloud_provider` (default `AWS`) are optional | No |
+| `aws_iam_external_id` accepts any external ID AWS allows, not only a UUID | No |
+
+To go back, set the constraint to `~> 0.1.7` and run `terraform init -upgrade`.
+The state needs no change, but first remove anything v0.1.x doesn't have:
+service account resources, `client_id` and `client_secret*`, `tenant_id` on
+`lucidity_tenants`, and external IDs that aren't a plain UUID. Set
+`lucidity_dashboard_account_name` and `cloud_provider` again if you left them
+out.
 
 
 

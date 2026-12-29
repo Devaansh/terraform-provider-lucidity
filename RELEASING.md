@@ -95,6 +95,48 @@ To sanity-check the GoReleaser config without publishing anything:
 goreleaser release --snapshot --clean --skip=sign,publish
 ```
 
+## Testing a pre-release from GitHub
+
+Pre-releases (`vX.Y.Z-tN`) are tested from the GitHub release files, not the
+Terraform Registry. Example for `v0.2.0-t1`:
+
+1. Download the zip for your platform and `terraform-provider-lucidity_0.2.0-t1_SHA256SUMS`
+   from the release page, and check the zip against it (`shasum -a 256 <zip>`).
+2. Put the zip, still zipped, in
+   `<mirror>/registry.terraform.io/devaansh/lucidity/`, where `<mirror>` is
+   any folder.
+3. Save this as `lucidity.tfrc`, with the full path to `<mirror>`, and run
+   `export TF_CLI_CONFIG_FILE=/full/path/to/lucidity.tfrc`:
+
+   ```hcl
+   provider_installation {
+     filesystem_mirror {
+       path    = "/full/path/to/mirror"
+       include = ["registry.terraform.io/devaansh/lucidity"]
+     }
+     direct {
+       exclude = ["registry.terraform.io/devaansh/lucidity"]
+     }
+   }
+   ```
+4. In the configuration, set `source = "Devaansh/lucidity"` and pin
+   `version = "0.2.0-t1"` exactly, then run `terraform init`. If a build was
+   replaced under the same version, delete `.terraform.lock.hcl` and
+   `.terraform/` first.
+
+**Moving a v0.1.7 configuration to the pre-release:** v0.1.7 is published as
+`luciditycloud/lucidity`, so the state has to follow the new source too. Back
+up the state, change `source` and `version` as above, then run:
+
+```sh
+terraform state replace-provider luciditycloud/lucidity Devaansh/lucidity
+terraform init
+terraform plan   # expect "No changes"
+```
+
+Customers don't need this step: the final release keeps the
+`luciditycloud/lucidity` source.
+
 ## Promoting to the official stable repo
 
 `luciditycloud/lucidity` is the official-stable Registry namespace,

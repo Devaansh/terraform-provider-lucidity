@@ -13,7 +13,8 @@ _Author: Swapnesh Kumar._
 
 Drop-in upgrade from v0.1.x: existing provider blocks, `lucidity_tenant`
 configurations (AWS, Azure, GCP) and state work unchanged, and existing
-refresh tokens keep working.
+refresh tokens keep working. The README's "Upgrading from v0.1.x" section
+lists what differs and when you need to act.
 
 ### Added
 
