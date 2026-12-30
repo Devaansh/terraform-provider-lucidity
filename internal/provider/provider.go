@@ -281,5 +281,7 @@ func (p *LucidityProvider) DataSources(_ context.Context) []func() datasource.Da
 	return []func() datasource.DataSource{
 		newTenantsDataSource,
 		newServiceAccountsDataSource,
+		newUsersDataSource,
+		newRolesDataSource,
 	}
 }
