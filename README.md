@@ -42,6 +42,7 @@ What differs, and when you need to act:
 | Some error messages are reworded | Only if a script matches their text |
 | `lucidity_dashboard_account_name` and `cloud_provider` (default `AWS`) are optional | No |
 | `aws_iam_external_id` accepts any external ID AWS allows, not only a UUID | No |
+| `lucidity_tenants` has a new optional `tenant_id` | No. If you output or pass on the whole data source (`data.lucidity_tenants.x`, not `.tenants`), the first plan shows it gaining `tenant_id = null`; apply it once |
 
 To go back, set the constraint to `~> 0.1.7` and run `terraform init -upgrade`.
 The state needs no change, but first remove anything v0.1.x doesn't have:
