@@ -86,10 +86,10 @@ lists what differs and when you need to act.
 
 ### Fixed
 
-- Provider credentials or a `lucidity_dashboard_url` that aren't known until
-  apply are now an error. They used to be ignored, and the plan silently ran
-  with the `LUCIDITY_*` environment variables instead, possibly against
-  another account.
+- Provider credentials that aren't known until apply are now an error. They
+  used to be ignored, and the plan silently ran with
+  `LUCIDITY_REFRESH_TOKEN` instead if it was set, possibly against another
+  account.
 - A 2xx response that says `success: false` is reported as an error, with
   its code, message and requestId, instead of being taken as a success.
 - `lucidity_tenant`: `aws_iam_external_id` accepts any external ID AWS
