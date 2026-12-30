@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -126,5 +127,34 @@ resource "lucidity_service_account" "ci" {
 				},
 			})
 		})
+	}
+}
+
+// A credential computed by another resource stops the plan, instead of
+// falling back to the environment's credentials.
+func TestHarness_UnknownCredentialStopsThePlan(t *testing.T) {
+	c, m := newMockSAServer(t)
+	factories := mockFactories(t, c)
+	t.Setenv("LUCIDITY_REFRESH_TOKEN", "someone-elses-token")
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{{
+			Config: `
+resource "terraform_data" "token" {
+  input = "computed"
+}
+provider "lucidity" {
+  refresh_token          = terraform_data.token.id
+  lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
+}
+resource "lucidity_service_account" "ci" {
+  name = "ci-pipeline"
+}
+`,
+			ExpectError: regexp.MustCompile(`refresh_token is not known until apply`),
+		}},
+	})
+	if len(m.calls) != 0 {
+		t.Fatalf("the API was called with the environment's credentials: %v", m.calls)
 	}
 }

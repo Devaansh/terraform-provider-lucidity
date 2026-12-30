@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -371,5 +372,43 @@ func TestUserAgent(t *testing.T) {
 		if got := userAgent(tc.version, tc.tf); got != tc.want {
 			t.Errorf("userAgent(%q, %q) = %q, want %q", tc.version, tc.tf, got, tc.want)
 		}
+	}
+}
+
+// A setting that isn't known until apply must stop the plan. Reading it as
+// unset would silently use the LUCIDITY_* environment variables, possibly a
+// different account's credentials.
+func TestProviderRPC_Configure_RejectsUnknownSettings(t *testing.T) {
+	t.Setenv("LUCIDITY_REFRESH_TOKEN", "someone-elses-token")
+	t.Setenv("LUCIDITY_CLIENT_ID", "")
+	t.Setenv("LUCIDITY_CLIENT_SECRET", "")
+	for _, attr := range []string{
+		"refresh_token", "refresh_token_file", "refresh_token_command",
+		"client_id", "client_secret", "client_secret_file", "client_secret_command",
+		"lucidity_dashboard_url",
+	} {
+		t.Run(attr, func(t *testing.T) {
+			set := map[string]tftypes.Value{"lucidity_dashboard_url": strVal(testLucidityDashboardURL)}
+			set[attr] = tftypes.NewValue(tftypes.String, tftypes.UnknownValue)
+			resp, err := newTestProviderServer(t).ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: configValue(t, set)})
+			if err != nil {
+				t.Fatalf("ConfigureProvider: %v", err)
+			}
+			if len(resp.Diagnostics) != 1 || !strings.Contains(resp.Diagnostics[0].Detail, attr+" is not known until apply") {
+				t.Fatalf("got %+v, want one error naming %s", resp.Diagnostics, attr)
+			}
+		})
+	}
+}
+
+// The two tuning settings fall back to their defaults while unknown.
+func TestProviderRPC_Configure_AcceptsUnknownTuning(t *testing.T) {
+	unknown := tftypes.NewValue(tftypes.Number, tftypes.UnknownValue)
+	resp, err := newTestProviderServer(t).ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: configValue(t, map[string]tftypes.Value{
+		"refresh_token": strVal("x"), "lucidity_dashboard_url": strVal(testLucidityDashboardURL),
+		"max_parallel_requests": unknown, "proactive_refresh_buffer_minutes": unknown,
+	})})
+	if err != nil || hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatalf("got %v / %+v", err, resp.Diagnostics)
 	}
 }

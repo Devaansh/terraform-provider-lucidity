@@ -179,6 +179,31 @@ func (p *LucidityProvider) Configure(ctx context.Context, req provider.Configure
 		return
 	}
 
+	// Anything unknown reads as unset, which would silently fall back to the
+	// LUCIDITY_* environment variables: possibly another account's
+	// credentials. Stop instead.
+	for _, a := range []struct {
+		name  string
+		value types.String
+	}{
+		{"refresh_token", data.RefreshToken},
+		{"refresh_token_file", data.RefreshTokenFile},
+		{"refresh_token_command", data.RefreshTokenCommand},
+		{"client_id", data.ClientID},
+		{"client_secret", data.ClientSecret},
+		{"client_secret_file", data.ClientSecretFile},
+		{"client_secret_command", data.ClientSecretCommand},
+		{"lucidity_dashboard_url", data.LucidityDashboardURL},
+	} {
+		if a.value.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(path.Root(a.name), "Provider setting not known yet",
+				a.name+" is not known until apply. Set it from a value known at plan time: a variable, a file, a command or an environment variable.")
+		}
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	credentials, err := resolveCredentials(ctx, credentialSources{
 		RefreshToken:        data.RefreshToken.ValueString(),
 		RefreshTokenFile:    data.RefreshTokenFile.ValueString(),
@@ -210,12 +235,12 @@ func (p *LucidityProvider) Configure(ctx context.Context, req provider.Configure
 	}
 
 	maxParallel := defaultMaxParallelRequests
-	if !data.MaxParallelRequests.IsNull() {
+	if !data.MaxParallelRequests.IsNull() && !data.MaxParallelRequests.IsUnknown() {
 		maxParallel = int(data.MaxParallelRequests.ValueInt64())
 	}
 
 	proactiveRefreshAge := client.DefaultProactiveRefreshAge
-	if !data.ProactiveRefreshBufferMins.IsNull() {
+	if !data.ProactiveRefreshBufferMins.IsNull() && !data.ProactiveRefreshBufferMins.IsUnknown() {
 		bufferMinutes := data.ProactiveRefreshBufferMins.ValueInt64()
 		proactiveRefreshAge = client.AccessTokenTTL - time.Duration(bufferMinutes)*time.Minute
 	}
