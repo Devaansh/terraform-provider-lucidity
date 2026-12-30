@@ -1,0 +1,408 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Lucidity User Management API</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap">
+
+<style>
+  :root {
+    --paper: #ffffff;
+    --ink: #1a1d21;
+    --ink-soft: #5b636e;
+    --wash: #f4f6f8;
+    --rule: #dce0e6;
+    --accent: #0b5fa5;
+    --get: #1e6b47;
+    --post: #0b5fa5;
+    --patch: #9a5900;
+    --delete: #a62a21;
+    --key: #7b3f9d;
+    --str: #1e6b47;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #14171a;
+      --ink: #e6e9ed;
+      --ink-soft: #949cA6;
+      --wash: #1c2025;
+      --rule: #2c323a;
+      --accent: #6fb2ea;
+      --get: #5cc196;
+      --post: #6fb2ea;
+      --patch: #d9a153;
+      --delete: #e8827a;
+      --key: #c99ae0;
+      --str: #8fd0ae;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper: #14171a;
+    --ink: #e6e9ed;
+    --ink-soft: #949ca6;
+    --wash: #1c2025;
+    --rule: #2c323a;
+    --accent: #6fb2ea;
+    --get: #5cc196;
+    --post: #6fb2ea;
+    --patch: #d9a153;
+    --delete: #e8827a;
+    --key: #c99ae0;
+    --str: #8fd0ae;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: 3.5rem 1.5rem 5rem;
+  }
+
+  header {
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 1.25rem;
+  }
+
+  h1 {
+    font-family: "IBM Plex Serif", Georgia, serif;
+    font-weight: 600;
+    font-size: 1.9rem;
+    line-height: 1.15;
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .eyebrow {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 0.5rem;
+  }
+
+  .lede {
+    color: var(--ink-soft);
+    margin: 0.6rem 0 0;
+    max-width: 34rem;
+  }
+
+  .meta {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.35rem 1.25rem;
+    margin: 1.75rem 0 0;
+    padding: 1rem 1.15rem;
+    background: var(--wash);
+    border-left: 3px solid var(--accent);
+    font-size: 0.85rem;
+  }
+
+  .meta dt {
+    color: var(--ink-soft);
+    font-weight: 500;
+  }
+
+  .meta dd {
+    margin: 0;
+    font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
+  .note {
+    margin: 0.9rem 0 0;
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+
+  .changed {
+    margin: 1.25rem 0 0;
+    padding: 0.75rem 1rem;
+    border: 1px dashed var(--patch);
+    border-radius: 3px;
+    font-size: 0.85rem;
+    color: var(--ink);
+  }
+
+  .changed strong {
+    color: var(--patch);
+    font-weight: 600;
+  }
+
+  section {
+    border-top: 1px solid var(--rule);
+    padding-top: 1.75rem;
+    margin-top: 2.5rem;
+  }
+
+  .route {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.6rem;
+  }
+
+  .verb {
+    font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    padding: 0.15rem 0.45rem;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+  }
+
+  .verb.get { color: var(--get); }
+  .verb.post { color: var(--post); }
+
+  .path {
+    font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    font-size: 0.95rem;
+    font-weight: 500;
+  }
+
+  h2 {
+    font-family: "IBM Plex Serif", Georgia, serif;
+    font-size: 1.15rem;
+    font-weight: 500;
+    margin: 0.5rem 0 0;
+  }
+
+  .admin {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--delete);
+    margin-left: 0.5rem;
+    vertical-align: 0.12em;
+  }
+
+  h3 {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: 1.5rem 0 0.5rem;
+  }
+
+  pre {
+    margin: 0;
+    padding: 0.9rem 1.1rem;
+    background: var(--wash);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    overflow-x: auto;
+    font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    font-size: 0.8rem;
+    line-height: 1.65;
+    tab-size: 2;
+  }
+
+  .k { color: var(--key); }
+  .s { color: var(--str); }
+
+  footer {
+    border-top: 1px solid var(--rule);
+    margin-top: 2.5rem;
+    padding-top: 1.25rem;
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+
+  footer ul {
+    margin: 0;
+    padding-left: 1.1rem;
+  }
+
+  footer li { margin-bottom: 0.35rem; }
+
+  code {
+    font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    font-size: 0.85em;
+  }
+</style>
+
+<div class="page">
+
+  <header>
+    <p class="eyebrow">Lucidity &middot; Public API v1</p>
+    <h1>User Management API</h1>
+    <p class="lede">List and invite users on a Lucidity account, and read the roles they can be granted.</p>
+
+    <dl class="meta">
+      <dt>Base path</dt><dd>/v1</dd>
+      <dt>Host</dt><dd>https://dash-back.lucidity.dev</dd>
+      <dt>Auth header</dt><dd>Authorization: Bearer &lt;access-token&gt;</dd>
+      <dt>Token from</dt><dd>POST /v1/oauth2/token</dd>
+    </dl>
+
+    <p class="changed"><strong>Scope.</strong> Three endpoints ship in this release:
+      <code>GET /v1/users</code>, <code>POST /v1/users</code> and <code>GET /v1/roles</code>.
+      Reading, updating and removing a single user &mdash; <code>GET</code>, <code>PATCH</code> and
+      <code>DELETE</code> on <code>/v1/users/{userId}</code> &mdash; are deliberately not exposed
+      yet. They arrive once users have a stable id of their own; today a user is identified by
+      email, and an email does not belong in a URL path.</p>
+
+    <p class="note">Every response is wrapped in <code>{ success, data, error, requestId }</code>. Cloud accounts are identified by <code>cloudProviderAccountId</code> (your AWS account id, Azure subscription id or GCP project id) and roles by name &mdash; Lucidity's internal tenant and role ids never appear.</p>
+  </header>
+
+  <section>
+    <div class="route"><span class="verb get">GET</span><span class="path">/v1/users</span></div>
+    <h2>List users</h2>
+
+    <h3>Request</h3>
+<pre>curl -s "$BASE/v1/users?status=ACTIVE&amp;page=0&amp;pageSize=50" \
+  -H "Authorization: Bearer $TOKEN"</pre>
+
+    <h3>Response &middot; 200</h3>
+<pre class="json">{
+  "success": true,
+  "data": {
+    "users": [
+      {
+        "email": "jane@acme.com",
+        "name": "Jane Doe",
+        "status": "ACTIVE",
+        "isAccountAdmin": false,
+        "roleAssignments": [
+          {
+            "cloudProviderAccountId": "123456789012",
+            "displayName": "Acme Prod",
+            "roles": ["Viewer"]
+          }
+        ]
+      },
+      {
+        "email": "admin@acme.com",
+        "name": "Acme Admin",
+        "status": "ACTIVE",
+        "isAccountAdmin": true,
+        "roleAssignments": []
+      }
+    ],
+    "meta": {
+      "totalCount": 2,
+      "pagination": { "pageSize": 50, "totalPage": 1, "currentPage": 0 }
+    }
+  },
+  "requestId": "9f2c1a34-7b8e-4d21-91aa-6c0f5d8e2b47"
+}</pre>
+    <p class="note">Optional filters: <code>email</code> (case-insensitive substring), <code>role</code> (role name held on any cloud account), <code>status</code>, <code>page</code> (zero-based), <code>pageSize</code> (1&ndash;100, default 50). Omit <code>status</code> and removed users are included as <code>DISABLED</code>.</p>
+    <p class="note"><code>email</code> is the identifier for a user; there is no separate <code>userId</code> field, since it would only repeat the email. An account admin holds every permission regardless of role, so their <code>roleAssignments</code> comes back empty. <code>displayName</code> is the name the cloud account is shown under in the Lucidity dashboard &mdash; returned for readability, ignored on requests.</p>
+  </section>
+
+  <section>
+    <div class="route"><span class="verb post">POST</span><span class="path">/v1/users</span></div>
+    <h2>Invite a user<span class="admin">Admin only</span></h2>
+
+    <h3>Request</h3>
+<pre>curl -s -X POST "$BASE/v1/users" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "newbie@acme.com",
+    "name": "New Bie",
+    "roleAssignments": [
+      { "cloudProviderAccountId": "123456789012", "roles": ["Viewer"] }
+    ]
+  }'</pre>
+
+    <h3>Response &middot; 201</h3>
+<pre class="json">{
+  "success": true,
+  "data": {
+    "email": "newbie@acme.com",
+    "name": "New Bie",
+    "status": "ACTIVE",
+    "isAccountAdmin": false,
+    "roleAssignments": [
+      {
+        "cloudProviderAccountId": "123456789012",
+        "displayName": "Acme Prod",
+        "roles": ["Viewer"]
+      }
+    ]
+  },
+  "requestId": "..."
+}</pre>
+    <p class="note">Use <code>"roles": ["Viewer"]</code> at the top level instead to grant on every cloud account. Sending both forms returns 400; sending neither creates the user with no roles. <code>"isAccountAdmin": true</code> invites the user straight to account admin.</p>
+    <p class="note">Roles are validated before anything is created, so an unknown role name or cloud account is a plain 400 with no user made. If the user is created but a later step fails, the create is undone and the 500 says so &mdash; retry the same POST.</p>
+  </section>
+
+  <section>
+    <div class="route"><span class="verb get">GET</span><span class="path">/v1/roles</span></div>
+    <h2>List roles</h2>
+
+    <h3>Request</h3>
+<pre>curl -s "$BASE/v1/roles" \
+  -H "Authorization: Bearer $TOKEN"</pre>
+
+    <h3>Response &middot; 200</h3>
+<pre class="json">{
+  "success": true,
+  "data": {
+    "roles": [
+      {
+        "name": "Viewer",
+        "permissions": [
+          { "resource": "volume", "action": "READ" },
+          { "resource": "savings", "action": "READ" }
+        ],
+        "newUserDefault": true
+      },
+      {
+        "name": "Editor",
+        "permissions": [
+          { "resource": "volume", "action": "READ" },
+          { "resource": "volume", "action": "WRITE" }
+        ],
+        "newUserDefault": false
+      }
+    ]
+  },
+  "requestId": "..."
+}</pre>
+    <p class="note">Call this first for the valid role names. The role <code>name</code> is the identifier &mdash; there is no role id. For the <code>cloudProviderAccountId</code> values to assign roles on, call <code>GET /v1/tenants</code>, which returns each cloud account with its display name and status.</p>
+  </section>
+
+  <footer>
+    <ul>
+      <li>Errors return <code>{ "success": false, "error": { "code", "message" } }</code>. Codes: <code>VALIDATION_ERROR</code>, <code>INVALID_REQUEST</code>, <code>UNAUTHORIZED</code>, <code>FORBIDDEN</code>, <code>NOT_FOUND</code>, <code>INTERNAL_ERROR</code>.</li>
+      <li>An unrecognised role name is rejected, not ignored: <code>Unknown role 'X'. Valid roles: Viewer, Editor.</code> Names are matched case-insensitively. An unrecognised <code>cloudProviderAccountId</code> is rejected the same way.</li>
+      <li><code>GET /v1/users</code> and <code>GET /v1/roles</code> are open to any authenticated caller. <code>POST /v1/users</code> requires an account admin; anyone else gets 403.</li>
+      <li>Account admin is not a role &mdash; it bypasses role checks entirely, across every cloud account on the Lucidity account. Neither Viewer nor Editor can manage users.</li>
+      <li>Lucidity staff accounts are hidden from <code>GET /v1/users</code> unless the account is itself a Lucidity account, matching the behaviour of the existing dashboard user list.</li>
+    </ul>
+  </footer>
+
+</div>
+
+<script>
+  // Key/value tint for the JSON samples. Content is static and plain, so a pass over
+  // textContent is enough — no parser needed.
+  document.querySelectorAll('pre.json').forEach(function (el) {
+    var escaped = el.textContent
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    el.innerHTML = escaped
+      .replace(/"([^"]+)":/g, '<span class="k">"$1"</span>:')
+      .replace(/: ("[^"]*")/g, ': <span class="s">$1</span>')
+      .replace(/(\[)("[^"]*")/g, '$1<span class="s">$2</span>');
+  });
+</script>
+
+</body></html>
