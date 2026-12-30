@@ -4,10 +4,11 @@
 # One resource block per cloud account, written plainly — no locals map, no
 # for_each, no data-structure abstraction standing in for the config itself.
 #
-# aws_iam_external_id must be a value YOU generate (a UUID works) and place in the
-# target AWS IAM role's trust policy before onboarding — Lucidity sends it on
-# every AssumeRole so the role only trusts requests carrying it. It cannot be
-# changed after onboarding (see CLAUDE.md), so double-check it before apply.
+# aws_iam_external_id must match the external ID in the target IAM role's trust
+# policy: the one shown in the Lucidity dashboard's AWS setup step, or one you
+# generate (a UUID works). Lucidity sends it on every AssumeRole so the role
+# only trusts requests carrying it. To change it later, update the trust policy
+# first.
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ─── non-prod ────────────────────────────────────────────────────────────────
@@ -17,7 +18,6 @@ resource "lucidity_tenant" "non_prod_1" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "111111111111"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-111111111111"
     aws_iam_role_name         = "LucidityRole"
@@ -37,7 +37,6 @@ resource "lucidity_tenant" "non_prod_2" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "222222222222"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-222222222222"
     aws_iam_role_name         = "LucidityRole"
@@ -52,7 +51,6 @@ resource "lucidity_tenant" "non_prod_3" {
   lucidity_product_list           = ["AUTOSCALER"]
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "333333333333"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-333333333333"
     aws_iam_role_name         = "LucidityRole"
@@ -76,7 +74,6 @@ resource "lucidity_tenant" "qa_1" {
   aws_org_root_id                 = "999999999999"
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "444444444444"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-444444444444"
     aws_iam_role_name         = "LucidityRole"
@@ -92,7 +89,6 @@ resource "lucidity_tenant" "qa_2" {
   aws_org_root_id                 = "999999999999"
 
   cloud_entity_information {
-    cloud_provider            = "AWS"
     cloud_provider_account_id = "555555555555"
     aws_iam_external_id       = "8f14e45f-ceea-4331-9f5e-555555555555"
     aws_iam_role_name         = "LucidityRole"

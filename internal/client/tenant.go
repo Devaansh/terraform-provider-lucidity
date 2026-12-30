@@ -3,18 +3,79 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
-// Tenant API endpoints. All rooted at /external/client/api/v1/tenants per
-// the Public Tenant API doc; the dashboard account is always resolved from
-// the caller's access token, never sent explicitly.
+// Tenant API endpoints. The dashboard account is always resolved from the
+// caller's access token, never sent explicitly.
+//
+// Revamped API: list and get-by-ID have the Public Tenant API's contract on a
+// /v1 path (engineering, 2026-10-27); onboard, update and deboard put the
+// cloud in the path, AWS only (Tenant Linking API doc). Azure and GCP tenants keep the legacy
+// endpoints (still served, old bodies accepted) so v0.1.x configs keep
+// working, until Lucidity adds /v1/tenants/azure and /v1/tenants/gcp.
 const (
-	tenantsPath        = "/external/client/api/v1/tenants"
-	tenantsOnboardPath = "/external/client/api/v1/tenants/onboard"
-	tenantsDeboardPath = "/external/client/api/v1/tenants/deboard"
+	tenantsPath           = "/v1/tenants"
+	tenantsAWSOnboardPath = "/v1/tenants/aws/onboard"
+	tenantsAWSUpdatePath  = "/v1/tenants/aws"
+	tenantsAWSDeboardPath = "/v1/tenants/aws/deboard"
+
+	legacyTenantsPath        = "/external/client/api/v1/tenants"
+	legacyTenantsDeboardPath = "/external/client/api/v1/tenants/deboard"
 )
+
+const cloudProviderAWS = "AWS"
+
+// errUnsupportedCloud guards onboard: the provider rejects non-AWS creates
+// at apply time before calling, so reaching this is a bug.
+func errUnsupportedCloud(cloudProvider string) error {
+	return fmt.Errorf("lucidity tenant onboarding supports AWS only for now, got cloud provider %q", cloudProvider)
+}
+
+// awsCloudEntityInformation is cloudEntityInformation for the revamped
+// /v1/tenants/aws endpoints: no cloudProvider (it's in the path). Optional fields are omitempty so an update only sends what
+// changes.
+type awsCloudEntityInformation struct {
+	CloudProviderAccountID string `json:"cloudProviderAccountId"`
+	ExternalID             string `json:"externalId,omitempty"`
+	AWSIAMRoleName         string `json:"awsIAMRoleName,omitempty"`
+	AWSIAMPolicyName       string `json:"awsIAMPolicyName,omitempty"`
+	// AWSRootID isn't in the revamped doc either; the API ignores unknown
+	// fields, so it's still sent when set (see CloudEntityInformation).
+	AWSRootID string `json:"awsRootId,omitempty"`
+}
+
+func toAWSCloudEntityInformation(c CloudEntityInformation) awsCloudEntityInformation {
+	return awsCloudEntityInformation{
+		CloudProviderAccountID: c.CloudProviderAccountID,
+		ExternalID:             c.ExternalID,
+		AWSIAMRoleName:         c.AWSIAMRoleName,
+		AWSIAMPolicyName:       c.AWSIAMPolicyName,
+		AWSRootID:              c.AWSRootID,
+	}
+}
+
+type awsOnboardRequest struct {
+	CloudEntityInformation   awsCloudEntityInformation `json:"cloudEntityInformation"`
+	DisplayName              string                    `json:"displayName"`
+	SkipCloudPermissionCheck bool                      `json:"skipCloudPermissionCheck,omitempty"`
+	ProductList              []string                  `json:"productList"`
+}
+
+type awsUpdateRequest struct {
+	CloudEntityInformation awsCloudEntityInformation `json:"cloudEntityInformation"`
+	DisplayName            string                    `json:"displayName,omitempty"`
+}
+
+// awsDeboardRequest sends the account ID at the top level: the revamped
+// deboard ignores a cloudEntityInformation wrapper and answers
+// VALIDATION_ERROR.
+type awsDeboardRequest struct {
+	CloudProviderAccountID string `json:"cloudProviderAccountId"`
+}
 
 // Tenant status values, per the List/Update response "status" field.
 const (
@@ -30,15 +91,17 @@ const (
 )
 
 // CloudEntityInformation identifies a tenant's cloud account and, on
-// onboard/update, carries the provider-specific auth fields. Field
-// applicability (required/optional/ignored) differs per call — see the
-// doc comment on each method below.
+// onboard/update, carries the cloud auth fields. Field applicability
+// (required/optional/ignored) differs per call — see the doc comment on
+// each method below. CloudProvider picks the endpoint; only the legacy
+// (Azure/GCP) endpoints receive it in the body.
 type CloudEntityInformation struct {
-	CloudProvider           string `json:"cloudProvider"`
-	CloudProviderAccountID  string `json:"cloudProviderAccountId"`
-	ExternalID              string `json:"externalId,omitempty"`
-	AWSIAMRoleName          string `json:"awsIAMRoleName,omitempty"`
-	AWSIAMPolicyName        string `json:"awsIAMPolicyName,omitempty"`
+	CloudProvider          string `json:"cloudProvider"`
+	CloudProviderAccountID string `json:"cloudProviderAccountId"`
+	ExternalID             string `json:"externalId,omitempty"`
+	AWSIAMRoleName         string `json:"awsIAMRoleName,omitempty"`
+	AWSIAMPolicyName       string `json:"awsIAMPolicyName,omitempty"`
+	// Azure fields: legacy update only (Azure tenants enter by import).
 	AzureServicePrincipalID string `json:"azureServicePrincipalId,omitempty"`
 	AzureDirectoryID        string `json:"azureDirectoryId,omitempty"`
 
@@ -72,15 +135,24 @@ type OnboardedTenant struct {
 	Products               []string `json:"products"`
 }
 
-// OnboardTenant connects a cloud account to Lucidity as a managed tenant.
-// AWS-only today: a non-AWS cloudProvider returns 400 INVALID_REQUEST.
+// OnboardTenant connects an AWS account to Lucidity as a managed tenant via
+// POST /v1/tenants/aws/onboard.
 func (c *Client) OnboardTenant(ctx context.Context, req OnboardTenantRequest) (*OnboardedTenant, error) {
+	if cp := req.CloudEntityInformation.CloudProvider; cp != cloudProviderAWS {
+		return nil, errUnsupportedCloud(cp)
+	}
+	body := awsOnboardRequest{
+		CloudEntityInformation:   toAWSCloudEntityInformation(req.CloudEntityInformation),
+		DisplayName:              req.DisplayName,
+		SkipCloudPermissionCheck: req.SkipCloudPermissionCheck,
+		ProductList:              req.ProductList,
+	}
 	var out OnboardedTenant
 	// DoNoRetry5xx, not Do: a 5xx on the onboard POST doesn't prove the
 	// tenant wasn't created, and blindly re-sending it turns a
 	// successful-but-5xx create into a masking 409. The caller re-lists to
 	// find out what actually happened instead (see IsOutcomeUnknown).
-	if err := c.DoNoRetry5xx(ctx, http.MethodPost, tenantsOnboardPath, req, &out); err != nil {
+	if err := c.DoNoRetry5xx(ctx, http.MethodPost, tenantsAWSOnboardPath, body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -137,9 +209,17 @@ type tenantListResponse struct {
 
 // ListTenants returns every tenant under the caller's account (resolved from
 // the access token), ACTIVE first then INACTIVE, per the doc.
+//
+// If a deployment doesn't serve GET /v1/tenants yet (404 or 405), the legacy
+// list (same response shape) is used instead.
 func (c *Client) ListTenants(ctx context.Context) ([]TenantListItem, error) {
 	var out tenantListResponse
-	if err := c.Do(ctx, http.MethodGet, tenantsPath, nil, &out); err != nil {
+	err := c.Do(ctx, http.MethodGet, tenantsPath, nil, &out)
+	if isRouteMissing(err) {
+		out = tenantListResponse{}
+		err = c.Do(ctx, http.MethodGet, legacyTenantsPath, nil, &out)
+	}
+	if err != nil {
 		return nil, err
 	}
 	// totalCount counts every tenant under the account (INACTIVE included),
@@ -169,9 +249,29 @@ func (e *TruncatedListError) Error() string {
 	)
 }
 
+// isRouteMissing reports a 404 or 405 answer, used to fall back from a
+// revamped route to the legacy one.
+func isRouteMissing(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && (apiErr.HTTPStatus == http.StatusNotFound || apiErr.HTTPStatus == http.StatusMethodNotAllowed)
+}
+
+// GetTenant reads one tenant by its Lucidity tenantId via
+// GET /v1/tenants/{tenantId}. The response has the same fields as a list
+// item. A 404 can mean no such tenant or no such
+// route, so callers must confirm a 404 with ListTenants before treating the
+// tenant as gone.
+func (c *Client) GetTenant(ctx context.Context, tenantID string) (*TenantListItem, error) {
+	var out TenantListItem
+	if err := c.Do(ctx, http.MethodGet, tenantsPath+"/"+url.PathEscape(tenantID), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // FindTenant returns the list entry matching provider+accountID, and whether
-// one was found. Used by Read/Create for the list-and-match pattern the API
-// requires (there is no GET-by-ID).
+// one was found. For callers that only know the cloud account ID: Create, and
+// Read right after import.
 func FindTenant(tenants []TenantListItem, cloudProvider, cloudProviderAccountID string) (TenantListItem, bool) {
 	for _, t := range tenants {
 		if t.CloudProvider == cloudProvider && t.CloudProviderAccountID == cloudProviderAccountID {
@@ -185,7 +285,7 @@ func FindTenant(tenants []TenantListItem, cloudProvider, cloudProviderAccountID 
 // CloudProvider and CloudProviderAccountID (to identify the tenant) plus
 // whichever fields are changing should be set; the rest must stay zero so
 // they're omitted and existing values are preserved (authInfo is merged
-// server-side). DisplayName and/or at least one provider auth field must be
+// server-side). DisplayName and/or at least one AWS auth field must be
 // set, or the request is rejected. ExternalID (AWS) can be rotated via
 // update; rotate the AWS trust policy first, since Lucidity re-validates by
 // AssumeRole.
@@ -203,20 +303,26 @@ type UpdatedTenant struct {
 	Status                 string `json:"status"`
 }
 
-// UpdateTenant applies a partial update to an existing, ACTIVE tenant.
+// UpdateTenant applies a partial update to an existing, ACTIVE tenant: AWS
+// via PATCH /v1/tenants/aws, Azure/GCP via the legacy PATCH with the old
+// body (cloudProvider inside cloudEntityInformation).
 func (c *Client) UpdateTenant(ctx context.Context, req UpdateTenantRequest) (*UpdatedTenant, error) {
+	if req.CloudEntityInformation.CloudProvider != cloudProviderAWS {
+		var out UpdatedTenant
+		if err := c.Do(ctx, http.MethodPatch, legacyTenantsPath, req, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
+	body := awsUpdateRequest{
+		CloudEntityInformation: toAWSCloudEntityInformation(req.CloudEntityInformation),
+		DisplayName:            req.DisplayName,
+	}
 	var out UpdatedTenant
-	if err := c.Do(ctx, http.MethodPatch, tenantsPath, req, &out); err != nil {
+	if err := c.Do(ctx, http.MethodPatch, tenantsAWSUpdatePath, body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DeboardTenantRequest is the PUT .../tenants/deboard request body. Only
-// CloudProvider and CloudProviderAccountID are read; any other field is
-// ignored per the doc.
-type DeboardTenantRequest struct {
-	CloudEntityInformation CloudEntityInformation `json:"cloudEntityInformation"`
 }
 
 // DeboardResult is the DeboardTenant response's data field.
@@ -226,17 +332,30 @@ type DeboardResult struct {
 	Message                string `json:"message"`
 }
 
-// DeboardTenant marks a tenant INACTIVE. Idempotent: deboarding an
+// legacyDeboardRequest is the legacy deboard body (Azure/GCP).
+type legacyDeboardRequest struct {
+	CloudEntityInformation CloudEntityInformation `json:"cloudEntityInformation"`
+}
+
+// DeboardTenant marks a tenant INACTIVE: AWS via PUT
+// /v1/tenants/aws/deboard, Azure/GCP via the legacy deboard. Idempotent: deboarding an
 // already-inactive tenant succeeds (Status == DeboardStatusAlreadyDeBoarded)
 // rather than erroring. IRREVERSIBLE via API — an INACTIVE tenant can only
 // be reactivated by Lucidity support.
 func (c *Client) DeboardTenant(ctx context.Context, cloudProvider, cloudProviderAccountID string) (*DeboardResult, error) {
-	req := DeboardTenantRequest{CloudEntityInformation: CloudEntityInformation{
-		CloudProvider:          cloudProvider,
-		CloudProviderAccountID: cloudProviderAccountID,
-	}}
 	var out DeboardResult
-	if err := c.Do(ctx, http.MethodPut, tenantsDeboardPath, req, &out); err != nil {
+	if cloudProvider != cloudProviderAWS {
+		body := legacyDeboardRequest{CloudEntityInformation: CloudEntityInformation{
+			CloudProvider:          cloudProvider,
+			CloudProviderAccountID: cloudProviderAccountID,
+		}}
+		if err := c.Do(ctx, http.MethodPut, legacyTenantsDeboardPath, body, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
+	body := awsDeboardRequest{CloudProviderAccountID: cloudProviderAccountID}
+	if err := c.Do(ctx, http.MethodPut, tenantsAWSDeboardPath, body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

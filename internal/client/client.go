@@ -9,17 +9,24 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
+	// X-Authtype is required by the Public Tenant API (/external/...). The
+	// revamped API only documents "Authorization: Bearer"; X-Authtype is sent
+	// there too until it's confirmed unnecessary.
 	headerAuthType = "X-Authtype"
 	authTypeValue  = "lucidity_access_token"
 
 	defaultMaxParallelRequests = 10
 	maxRetryAttempts           = 4 // 1 initial + 3 retries
 	defaultRetryBaseDelay      = 500 * time.Millisecond
+
+	// maxRetryAfter caps how long a 429's Retry-After can hold up one call.
+	maxRetryAfter = 60 * time.Second
 )
 
 // envelope is the generic {success,data,error,requestId} response shape used
@@ -32,8 +39,18 @@ type envelope struct {
 }
 
 type envelopeError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string          `json:"code"`
+	Message string          `json:"message"`
+	Details json.RawMessage `json:"details,omitempty"`
+}
+
+// flatError is the unwrapped {code,message,details} error shape the API docs
+// specify for the refresh and temporary buffer endpoints, as opposed to the
+// envelope's nested error object.
+type flatError struct {
+	Code    string          `json:"code"`
+	Message string          `json:"message"`
+	Details json.RawMessage `json:"details"`
 }
 
 // APIError is a parsed Lucidity API error, carrying the requestId needed for
@@ -43,13 +60,19 @@ type APIError struct {
 	Code       string
 	Message    string
 	RequestID  string
+	// Details is the raw "details" object from a flat error body, if any.
+	Details string
 }
 
 func (e *APIError) Error() string {
-	if e.RequestID != "" {
-		return fmt.Sprintf("lucidity API error [%s]: %s (requestId=%s)", e.Code, e.Message, e.RequestID)
+	msg := fmt.Sprintf("lucidity API error [%s]: %s", e.Code, e.Message)
+	if e.Details != "" {
+		msg += fmt.Sprintf(" (details=%s)", e.Details)
 	}
-	return fmt.Sprintf("lucidity API error [%s]: %s", e.Code, e.Message)
+	if e.RequestID != "" {
+		msg += fmt.Sprintf(" (requestId=%s)", e.RequestID)
+	}
+	return msg
 }
 
 func parseErrorBody(status int, body []byte) error {
@@ -60,7 +83,18 @@ func parseErrorBody(status int, body []byte) error {
 			Code:       env.Error.Code,
 			Message:    env.Error.Message,
 			RequestID:  env.RequestID,
+			Details:    detailsText(env.Error.Details),
 		}
+	}
+	var flat flatError
+	if err := json.Unmarshal(body, &flat); err == nil && (flat.Code != "" || flat.Message != "") {
+		apiErr := &APIError{
+			HTTPStatus: status,
+			Code:       flat.Code,
+			Message:    flat.Message,
+		}
+		apiErr.Details = detailsText(flat.Details)
+		return apiErr
 	}
 	// Render unmapped/unparseable bodies generically but completely
 	// (CONFLICT semantics in particular are unconfirmed upstream).
@@ -69,6 +103,27 @@ func parseErrorBody(status int, body []byte) error {
 		Code:       "UNKNOWN",
 		Message:    fmt.Sprintf("unexpected response body: %s", truncate(string(body), 500)),
 	}
+}
+
+// failureIn2xx returns the error in a 2xx answer whose envelope says
+// success:false, or nil for a real success (including bare, unwrapped and
+// empty bodies). The body itself is never quoted: a 2xx body can hold a
+// secret, such as a new credential.
+func failureIn2xx(status int, body []byte) error {
+	var probe struct {
+		Success   *bool           `json:"success"`
+		Error     json.RawMessage `json:"error"`
+		RequestID string          `json:"requestId"`
+	}
+	if err := json.Unmarshal(body, &probe); err != nil || probe.Success == nil || *probe.Success {
+		return nil
+	}
+	apiErr := &APIError{HTTPStatus: status, Code: "UNKNOWN", Message: "Lucidity reported a failure without saying why", RequestID: probe.RequestID}
+	var e envelopeError
+	if err := json.Unmarshal(probe.Error, &e); err == nil && (e.Code != "" || e.Message != "") {
+		apiErr.Code, apiErr.Message, apiErr.Details = e.Code, e.Message, detailsText(e.Details)
+	}
+	return apiErr
 }
 
 // cloudAccountValidationErrorSubstring is the confirmed (live-tested
@@ -98,6 +153,17 @@ func cloudAccountValidationError(status int, body []byte) *APIError {
 	}
 }
 
+// detailsText renders an error's optional "details" (e.g. the revamped
+// API's [{field, message}] list for VALIDATION_ERROR) for display, or ""
+// when there are none.
+func detailsText(raw json.RawMessage) string {
+	d := strings.TrimSpace(string(raw))
+	if d == "" || d == "null" || d == "{}" || d == "[]" {
+		return ""
+	}
+	return truncate(d, 500)
+}
+
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -106,11 +172,13 @@ func truncate(s string, n int) string {
 }
 
 // Client is the Lucidity API HTTP client: it attaches auth headers, retries
-// 5xx responses with backoff, retries exactly once on a 401 after forcing a
-// token refresh, bounds concurrency, and never logs secret material.
+// 5xx and (except on a POST) 429 responses with backoff, retries exactly
+// once on a 401 after forcing a token refresh, bounds concurrency, and never
+// logs secret material.
 type Client struct {
 	httpClient *http.Client
 	baseURL    string
+	userAgent  string
 	tokens     *TokenManager
 	sem        chan struct{}
 
@@ -164,15 +232,21 @@ func WithProactiveRefreshAge(d time.Duration) Option {
 	return func(c *Client) { c.proactiveRefreshAge = d }
 }
 
+// WithUserAgent sets the User-Agent sent on every request, so Lucidity can
+// tell the provider's calls and versions apart in its logs.
+func WithUserAgent(ua string) Option {
+	return func(c *Client) { c.userAgent = ua }
+}
+
 // withRetryBaseDelay overrides the exponential-backoff base delay (tests only).
 func withRetryBaseDelay(d time.Duration) Option {
 	return func(c *Client) { c.retryBaseDelay = d }
 }
 
-// NewClient constructs a Client. refreshToken must already be resolved from
+// NewClient constructs a Client. credentials must already be resolved from
 // whichever provider-config source the user chose (attribute, file, command,
-// or env var) — Client itself is agnostic to where it came from.
-func NewClient(baseURL, refreshToken string, opts ...Option) *Client {
+// or env var) — Client itself is agnostic to where they came from.
+func NewClient(baseURL string, credentials Credentials, opts ...Option) *Client {
 	hc := &http.Client{Timeout: 30 * time.Second}
 	c := &Client{
 		httpClient:          hc,
@@ -184,10 +258,14 @@ func NewClient(baseURL, refreshToken string, opts ...Option) *Client {
 	for _, opt := range opts {
 		opt(c)
 	}
-	c.tokens = NewTokenManager(c.httpClient, baseURL, refreshToken, c.proactiveRefreshAge, c.retryBaseDelay)
+	c.tokens = NewTokenManager(c.httpClient, baseURL, credentials, c.proactiveRefreshAge, c.retryBaseDelay)
 	c.tokens.DebugLog = c.logDebug
+	c.tokens.userAgent = c.userAgent
 	return c
 }
+
+// BaseURL returns the API base URL the client sends requests to.
+func (c *Client) BaseURL() string { return c.baseURL }
 
 // Do executes an authenticated API call against path with the given JSON
 // body (nil for none), decoding the envelope's data field into out (nil to
@@ -258,7 +336,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 			return err
 		}
 
-		status, respBody, err := c.doOnce(ctx, method, path, bodyBytes, token)
+		status, header, respBody, err := c.doOnce(ctx, method, path, bodyBytes, token)
 		if err != nil {
 			return err
 		}
@@ -283,7 +361,11 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 			if apiErr := cloudAccountValidationError(status, respBody); apiErr != nil {
 				return apiErr
 			}
-			return AuthError{}
+			return AuthError{
+				ServiceAccount: c.tokens.credentials.IsServiceAccount(),
+				AfterLogin:     true,
+				RequestID:      bestEffortRequestID(respBody),
+			}
 		case status >= 500:
 			if !retry5xx || attempt >= maxRetryAttempts-1 {
 				return parseErrorBody(status, respBody)
@@ -294,9 +376,21 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 				return ctx.Err()
 			}
 			continue
+		case status == http.StatusTooManyRequests && method != http.MethodPost && attempt < maxRetryAttempts-1:
+			// Every POST in this API creates something, so a 429 on one is
+			// returned to the caller instead of sent again.
+			select {
+			case <-time.After(retryAfterDelay(header.Get("Retry-After"), time.Now(), c.backoff(attempt))):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
 		case status >= 400:
-			return parseErrorBody(status, respBody) // never auto-retry 4xx
+			return parseErrorBody(status, respBody) // never auto-retry any other 4xx
 		default:
+			if err := failureIn2xx(status, respBody); err != nil {
+				return err
+			}
 			return decodeEnvelope(respBody, out)
 		}
 	}
@@ -313,7 +407,33 @@ func backoffDelay(base time.Duration, attempt int) time.Duration {
 	return base * time.Duration(math.Pow(2, float64(attempt)))
 }
 
-func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []byte, accessToken string) (int, []byte, error) {
+// retryAfterDelay reads a Retry-After header, either seconds or an HTTP
+// date, capped at maxRetryAfter. Missing, malformed and past values give the
+// fallback.
+func retryAfterDelay(header string, now time.Time, fallback time.Duration) time.Duration {
+	var d time.Duration
+	if secs, err := strconv.ParseInt(strings.TrimSpace(header), 10, 64); err == nil {
+		d = time.Duration(min(secs, int64(maxRetryAfter/time.Second))) * time.Second
+	} else if at, err := http.ParseTime(header); err == nil {
+		d = at.Sub(now)
+	}
+	if d <= 0 {
+		return fallback
+	}
+	return min(d, maxRetryAfter)
+}
+
+// authorizationFor returns the Authorization value each API documents: the
+// raw access token on the Public Tenant API (/external/...), which warns
+// against a Bearer prefix, and a Bearer token everywhere else.
+func authorizationFor(path, accessToken string) string {
+	if strings.HasPrefix(path, "/external/") {
+		return accessToken
+	}
+	return "Bearer " + accessToken
+}
+
+func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []byte, accessToken string) (int, http.Header, []byte, error) {
 	var bodyReader io.Reader
 	if bodyBytes != nil {
 		bodyReader = bytes.NewReader(bodyBytes)
@@ -321,21 +441,27 @@ func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []by
 
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("lucidity: building request: %w", err)
+		return 0, nil, nil, fmt.Errorf("lucidity: building request: %w", err)
 	}
 	req.Header.Set(headerAuthType, authTypeValue)
-	req.Header.Set("Authorization", accessToken) // no "Bearer " prefix, enforced here only
+	req.Header.Set("Authorization", authorizationFor(path, accessToken))
 	req.Header.Set("Content-Type", "application/json")
+	if c.userAgent != "" {
+		req.Header.Set("User-Agent", c.userAgent)
+	}
+	if tenant := tenantFor(ctx); tenant != "" {
+		req.Header.Set(headerTenant, tenant)
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, &TransportError{Err: fmt.Errorf("lucidity: request failed: %w", err)}
+		return 0, nil, nil, &TransportError{Err: fmt.Errorf("lucidity: request failed: %w", err)}
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, nil, &TransportError{Err: fmt.Errorf("lucidity: reading response: %w", err)}
+		return 0, nil, nil, &TransportError{Err: fmt.Errorf("lucidity: reading response: %w", err)}
 	}
 
 	c.logDebug(ctx, "lucidity api call", map[string]any{
@@ -345,12 +471,25 @@ func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []by
 		"requestId": bestEffortRequestID(respBody),
 	})
 
-	return resp.StatusCode, respBody, nil
+	return resp.StatusCode, resp.Header, respBody, nil
 }
 
+// decodeEnvelope decodes a success response into out. Most endpoints wrap
+// their payload in the {success,data,error,requestId} envelope, but the
+// temporary buffer docs show bare objects (e.g. {"bufferId": "..."}), so a
+// body without a "success" key is decoded directly into out.
 func decodeEnvelope(body []byte, out any) error {
 	if out == nil {
 		return nil
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(body, &probe); err == nil {
+		if _, wrapped := probe["success"]; !wrapped {
+			if err := json.Unmarshal(body, out); err != nil {
+				return fmt.Errorf("lucidity: decoding response: %w", err)
+			}
+			return nil
+		}
 	}
 	var env envelope
 	if err := json.Unmarshal(body, &env); err != nil {

@@ -1,0 +1,285 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>User Lifecycle API</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap">
+
+<style>
+  /* Layout: one reading column, one section per endpoint, same skin as the User Management API page. */
+  :root {
+    --paper: #ffffff;
+    --ink: #1a1d21;
+    --ink-soft: #5b636e;
+    --wash: #f4f6f8;
+    --rule: #dce0e6;
+    --accent: #0b5fa5;
+    --get: #1e6b47;
+    --patch: #9a5900;
+    --delete: #a62a21;
+    --key: #7b3f9d;
+    --str: #1e6b47;
+    --font-display: "IBM Plex Serif", Georgia, serif;
+    --font-body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #14171a; --ink: #e6e9ed; --ink-soft: #949ca6; --wash: #1c2025; --rule: #2c323a;
+      --accent: #6fb2ea; --get: #5cc196; --patch: #d9a153; --delete: #e8827a; --key: #c99ae0; --str: #8fd0ae;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #14171a; --ink: #e6e9ed; --ink-soft: #949ca6; --wash: #1c2025; --rule: #2c323a;
+    --accent: #6fb2ea; --get: #5cc196; --patch: #d9a153; --delete: #e8827a; --key: #c99ae0; --str: #8fd0ae;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .page { max-width: 46rem; margin: 0 auto; padding-block: 3.5rem 5rem; }
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 1.25rem; }
+  h1 { font-family: var(--font-display); font-weight: 600; font-size: 1.9rem; line-height: 1.15; margin: 0; text-wrap: balance; }
+  .eyebrow { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin: 0 0 0.5rem; }
+  .lede { color: var(--ink-soft); margin: 0.6rem 0 0; max-width: 36rem; }
+  .meta {
+    display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1.25rem;
+    margin: 1.75rem 0 0; padding: 1rem 1.15rem; background: var(--wash);
+    border-left: 3px solid var(--accent); font-size: 0.85rem;
+  }
+  .meta dt { color: var(--ink-soft); font-weight: 500; }
+  .meta dd { margin: 0; font-family: var(--font-mono); font-size: 0.82rem; overflow-wrap: anywhere; min-width: 0; }
+  .note { margin: 0.9rem 0 0; font-size: 0.85rem; color: var(--ink-soft); }
+  .callout { margin: 1.25rem 0 0; padding: 0.85rem 1rem; border: 1px dashed var(--accent); border-radius: 3px; font-size: 0.86rem; }
+  .callout strong { color: var(--accent); font-weight: 600; }
+  .callout ul { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+  .callout li { margin-bottom: 0.25rem; }
+  .flow { margin: 1.25rem 0 0; font-size: 0.85rem; color: var(--ink-soft); }
+  .flow code { color: var(--ink); }
+
+  section { border-top: 1px solid var(--rule); padding-top: 1.75rem; margin-top: 2.5rem; }
+  .route { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.6rem; }
+  .verb { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.08em; padding: 0.15rem 0.45rem; border: 1px solid currentColor; border-radius: 2px; }
+  .verb.get { color: var(--get); }
+  .verb.patch { color: var(--patch); }
+  .verb.delete { color: var(--delete); }
+  .path { font-family: var(--font-mono); font-size: 0.95rem; font-weight: 500; overflow-wrap: anywhere; }
+  h2 { font-family: var(--font-display); font-size: 1.15rem; font-weight: 500; margin: 0.5rem 0 0; }
+  .admin { display: inline-block; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--delete); margin-left: 0.5rem; vertical-align: 0.12em; }
+  h3 { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); margin: 1.5rem 0 0.5rem; }
+
+  pre {
+    margin: 0; padding: 0.9rem 1.1rem; background: var(--wash); border: 1px solid var(--rule); border-radius: 3px;
+    overflow-x: auto; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.65; tab-size: 2;
+  }
+  .k { color: var(--key); }
+  .s { color: var(--str); }
+
+  .errors { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+  .errors-wrap { overflow-x: auto; }
+  .errors th, .errors td { text-align: left; vertical-align: top; padding: 0.45rem 0.6rem 0.45rem 0; border-bottom: 1px solid var(--rule); }
+  .errors th { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+  .errors td:first-child { font-family: var(--font-mono); white-space: nowrap; font-variant-numeric: tabular-nums; padding-right: 1rem; }
+  .errors ul { margin: 0; padding-left: 1rem; }
+
+  .fields { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; font-size: 0.85rem; margin: 0; }
+  .fields dt { font-family: var(--font-mono); font-size: 0.82rem; }
+  .fields dd { margin: 0; color: var(--ink-soft); min-width: 0; }
+
+  footer { border-top: 1px solid var(--rule); margin-top: 2.5rem; padding-top: 1.25rem; font-size: 0.85rem; color: var(--ink-soft); }
+  footer ul { margin: 0; padding-left: 1.1rem; }
+  footer li { margin-bottom: 0.35rem; }
+  code { font-family: var(--font-mono); font-size: 0.85em; }
+
+  @media (max-width: 480px) {
+    .meta, .fields { grid-template-columns: 1fr; gap: 0.15rem; }
+    .meta dd, .fields dd { margin-bottom: 0.5rem; }
+  }
+</style>
+
+<div class="page">
+
+  <header>
+    <p class="eyebrow">Lucidity &middot; Public API v1</p>
+    <h1>User Lifecycle API</h1>
+    <p class="lede">Read, update and remove a single user on a Lucidity account, by the user's <code>userId</code>.</p>
+
+    <dl class="meta">
+      <dt>Base path</dt><dd>/v1</dd>
+      <dt>Host</dt><dd>https://dash-back.lucidity.dev</dd>
+      <dt>Auth header</dt><dd>Authorization: Bearer &lt;access-token&gt;</dd>
+      <dt>X-Authtype</dt><dd>Optional; if sent, must match the token</dd>
+      <dt>Token from</dt><dd>POST /v1/oauth2/token</dd>
+    </dl>
+
+    <div class="callout">
+      <strong>New: every user has a <code>userId</code>.</strong>
+      <ul>
+        <li>A UUID such as <code>174d829a-e7ec-11f1-90cb-fe5fdbfbd2c9</code>, assigned when the user is created. Existing users were backfilled with one.</li>
+        <li>It never changes: not when roles change, not when the user is deactivated.</li>
+        <li>Returned on every user object, including <code>GET /v1/users</code> and <code>POST /v1/users</code>.</li>
+        <li>Used in the URL path of these three endpoints: <code>/v1/users/{userId}</code>.</li>
+      </ul>
+    </div>
+
+    <p class="flow">Typical removal: <code>GET /v1/users</code> to find the <code>userId</code> &rarr; <code>PATCH /v1/users/{userId}</code> with <code>{"status":"INACTIVE"}</code> &rarr; <code>DELETE /v1/users/{userId}</code>.</p>
+  </header>
+
+  <section>
+    <div class="route"><span class="verb get">GET</span><span class="path">/v1/users/{userId}</span></div>
+    <h2>Get a user</h2>
+
+    <h3>Request</h3>
+<pre>curl -s "$BASE/v1/users/174d829a-e7ec-11f1-90cb-fe5fdbfbd2c9" \
+  -H "Authorization: Bearer $TOKEN"</pre>
+
+    <h3>Response &middot; 200</h3>
+<pre class="json">{
+  "success": true,
+  "data": {
+    "userId": "174d829a-e7ec-11f1-90cb-fe5fdbfbd2c9",
+    "email": "jane@acme.com",
+    "name": "Jane Doe",
+    "status": "ACTIVE",
+    "isAccountAdmin": false,
+    "roleAssignments": [
+      {
+        "cloudProviderAccountId": "123456789012",
+        "displayName": "Acme Prod",
+        "roles": ["Viewer"]
+      }
+    ]
+  },
+  "requestId": "9f2c1a347b8e4d2191aa6c0f5d8e2b47"
+}</pre>
+    <p class="note">Deactivated users are returned with <code>status: INACTIVE</code>. Deleted users are not found.</p>
+
+    <h3>Errors</h3>
+    <div class="errors-wrap"><table class="errors">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>400</td><td><code>userId</code> is not a valid id</td></tr>
+      <tr><td>401</td><td>Missing or invalid access token</td></tr>
+      <tr><td>403</td><td>Caller's roles do not grant read access to users</td></tr>
+      <tr><td>404</td><td>No user with this <code>userId</code> in the account</td></tr>
+    </table></div>
+  </section>
+
+  <section>
+    <div class="route"><span class="verb patch">PATCH</span><span class="path">/v1/users/{userId}</span></div>
+    <h2>Update a user<span class="admin">Admin only</span></h2>
+
+    <h3>Body</h3>
+    <dl class="fields">
+      <dt>roles</dt><dd>Role names granted on every cloud account, replacing current assignments. Example: <code>["Editor"]</code>.</dd>
+      <dt>roleAssignments</dt><dd>Roles per cloud account, replacing current assignments. Send this or <code>roles</code>, not both.</dd>
+      <dt>isAccountAdmin</dt><dd>Only <code>true</code>: promotes the user to account admin. Admin cannot be revoked.</dd>
+      <dt>status</dt><dd><code>INACTIVE</code> deactivates the user, in the identity provider too. Send it on its own.</dd>
+      <dt>userId, name</dt><dd>Cannot be changed. Sending either returns 400.</dd>
+    </dl>
+
+    <h3>Request &middot; change roles</h3>
+<pre>curl -s -X PATCH "$BASE/v1/users/174d829a-e7ec-11f1-90cb-fe5fdbfbd2c9" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "roleAssignments": [
+      { "cloudProviderAccountId": "123456789012", "roles": ["Editor"] }
+    ]
+  }'</pre>
+
+    <h3>Other bodies</h3>
+<pre class="json">{ "isAccountAdmin": true }
+
+{ "status": "INACTIVE" }</pre>
+
+    <h3>Response &middot; 200</h3>
+    <p class="note" style="margin-top:0">The updated user, in the same shape as <code>GET /v1/users/{userId}</code>. A body with nothing to change returns the user unchanged.</p>
+
+    <h3>Errors</h3>
+    <div class="errors-wrap"><table class="errors">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>400</td><td><ul>
+        <li><code>userId</code> is not a valid id</li>
+        <li><code>userId</code> or <code>name</code> sent in the body</li>
+        <li><code>isAccountAdmin: false</code> sent</li>
+        <li>Both <code>roles</code> and <code>roleAssignments</code> sent</li>
+        <li><code>status: INACTIVE</code> sent with other changes</li>
+        <li>The user is deactivated</li>
+        <li>The user is already an account admin, so their roles and admin status cannot be changed</li>
+        <li>Unknown role name or <code>cloudProviderAccountId</code></li>
+      </ul></td></tr>
+      <tr><td>401</td><td>Missing or invalid access token</td></tr>
+      <tr><td>403</td><td>Caller is not an account admin, or is changing their own user</td></tr>
+      <tr><td>404</td><td>No user with this <code>userId</code> in the account</td></tr>
+    </table></div>
+
+    <h3>Error body</h3>
+<pre class="json">{
+  "success": false,
+  "error": {
+    "code": "INVALID_REQUEST",
+    "message": "User 174d829a-e7ec-11f1-90cb-fe5fdbfbd2c9 is deactivated and cannot be changed."
+  },
+  "requestId": "2bc59cde4a3241508d975478d864e803"
+}</pre>
+  </section>
+
+  <section>
+    <div class="route"><span class="verb delete">DELETE</span><span class="path">/v1/users/{userId}</span></div>
+    <h2>Delete a user<span class="admin">Admin only</span></h2>
+
+    <h3>Request</h3>
+<pre>curl -s -X DELETE "$BASE/v1/users/174d829a-e7ec-11f1-90cb-fe5fdbfbd2c9" \
+  -H "Authorization: Bearer $TOKEN"</pre>
+
+    <h3>Response &middot; 200</h3>
+<pre class="json">{
+  "success": true,
+  "data": null,
+  "requestId": "..."
+}</pre>
+    <p class="note">The user must be deactivated first with <code>PATCH</code> <code>{"status":"INACTIVE"}</code>. After deletion the user is no longer listed or found, and inviting the same email again returns 409.</p>
+
+    <h3>Errors</h3>
+    <div class="errors-wrap"><table class="errors">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>400</td><td><code>userId</code> is not a valid id</td></tr>
+      <tr><td>401</td><td>Missing or invalid access token</td></tr>
+      <tr><td>403</td><td>Caller is not an account admin</td></tr>
+      <tr><td>404</td><td>No user with this <code>userId</code> in the account</td></tr>
+      <tr><td>409</td><td>The user is still active</td></tr>
+    </table></div>
+  </section>
+
+  <footer>
+    <ul>
+      <li>Errors return <code>{ "success": false, "error": { "code", "message" } }</code>. Codes: <code>INVALID_REQUEST</code>, <code>UNAUTHORIZED</code>, <code>FORBIDDEN</code>, <code>NOT_FOUND</code>, <code>CONFLICT</code>, <code>INTERNAL_ERROR</code>.</li>
+      <li>Roles are Viewer and Editor; <code>GET /v1/roles</code> lists them. Names match case-insensitively, and an unknown name is rejected with the valid ones listed.</li>
+      <li>Account admin is not a role. It grants every permission on every cloud account, so an admin's <code>roleAssignments</code> is empty.</li>
+      <li>Only account admins can update or delete users. Nobody can change their own user through this API.</li>
+      <li><code>GET /v1/users</code> and <code>POST /v1/users</code> are unchanged apart from the new <code>userId</code> field.</li>
+    </ul>
+  </footer>
+
+</div>
+
+<script>
+  document.querySelectorAll('pre.json').forEach(function (el) {
+    var escaped = el.textContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    el.innerHTML = escaped
+      .replace(/"([^"]+)":/g, '<span class="k">"$1"</span>:')
+      .replace(/: ("[^"]*")/g, ': <span class="s">$1</span>')
+      .replace(/(\[)("[^"]*")/g, '$1<span class="s">$2</span>');
+  });
+</script>
+
+</body></html>

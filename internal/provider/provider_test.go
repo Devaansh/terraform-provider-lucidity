@@ -3,6 +3,9 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -28,6 +31,10 @@ func providerConfigType() tftypes.Object {
 			"refresh_token":                    tftypes.String,
 			"refresh_token_file":               tftypes.String,
 			"refresh_token_command":            tftypes.String,
+			"client_id":                        tftypes.String,
+			"client_secret":                    tftypes.String,
+			"client_secret_file":               tftypes.String,
+			"client_secret_command":            tftypes.String,
 			"lucidity_dashboard_url":           tftypes.String,
 			"max_parallel_requests":            tftypes.Number,
 			"proactive_refresh_buffer_minutes": tftypes.Number,
@@ -140,7 +147,7 @@ func TestProviderRPC_ValidateConfig_RejectsMissingLucidityDashboardURL(t *testin
 }
 
 func TestProviderRPC_Configure_ErrorsWithNoTokenSource(t *testing.T) {
-	t.Setenv(envRefreshToken, "")
+	clearCredentialEnv(t)
 	srv := newTestProviderServer(t)
 	cfg := configValue(t, nil)
 
@@ -272,5 +279,148 @@ func TestProviderRPC_ValidateConfig_RejectsZeroMaxParallelRequests(t *testing.T)
 	}
 	if !hasErrorDiagnostic(resp.Diagnostics) {
 		t.Fatalf("expected an error diagnostic for max_parallel_requests=0, got: %+v", resp.Diagnostics)
+	}
+}
+
+func TestProviderRPC_ValidateConfig_RejectsRefreshTokenWithClientCredentials(t *testing.T) {
+	for name, set := range map[string]map[string]tftypes.Value{
+		"refresh_token + client_secret":  {"refresh_token": strVal("t"), "client_secret": strVal("s")},
+		"refresh_token_file + client_id": {"refresh_token_file": strVal("token.txt"), "client_id": strVal("svc-1")},
+		"two client secret sources":      {"client_id": strVal("svc-1"), "client_secret": strVal("s"), "client_secret_command": strVal("echo s")},
+	} {
+		set["lucidity_dashboard_url"] = strVal(testLucidityDashboardURL)
+		set["lucidity_dashboard_account_name"] = strVal("Test Account")
+		resp, err := newTestProviderServer(t).ValidateProviderConfig(context.Background(), &tfprotov6.ValidateProviderConfigRequest{Config: configValue(t, set)})
+		if err != nil {
+			t.Fatalf("%s: ValidateProviderConfig: %v", name, err)
+		}
+		if !hasErrorDiagnostic(resp.Diagnostics) {
+			t.Errorf("%s: expected an error diagnostic, got: %+v", name, resp.Diagnostics)
+		}
+	}
+}
+
+func TestProviderRPC_Configure_SucceedsWithServiceAccount(t *testing.T) {
+	clearCredentialEnv(t)
+	cfg := configValue(t, map[string]tftypes.Value{
+		"client_id":                       strVal("svc-1"),
+		"client_secret":                   strVal("s3cret"),
+		"lucidity_dashboard_account_name": strVal("Test Account"),
+		"lucidity_dashboard_url":          strVal(testLucidityDashboardURL),
+	})
+	resp, err := newTestProviderServer(t).ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: cfg})
+	if err != nil {
+		t.Fatalf("ConfigureProvider: %v", err)
+	}
+	if hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatalf("expected no error diagnostic, got: %+v", resp.Diagnostics)
+	}
+}
+
+// lucidity_dashboard_account_name is optional: nothing in the API takes or
+// checks it.
+func TestProviderRPC_Configure_SucceedsWithoutAccountName(t *testing.T) {
+	srv := newTestProviderServer(t)
+	cfg := configValue(t, map[string]tftypes.Value{
+		"refresh_token":          strVal("dummy-token"),
+		"lucidity_dashboard_url": strVal(testLucidityDashboardURL),
+	})
+
+	vresp, err := srv.ValidateProviderConfig(context.Background(), &tfprotov6.ValidateProviderConfigRequest{Config: cfg})
+	if err != nil {
+		t.Fatalf("ValidateProviderConfig: %v", err)
+	}
+	if hasErrorDiagnostic(vresp.Diagnostics) {
+		t.Fatalf("expected no validate error without lucidity_dashboard_account_name, got: %+v", vresp.Diagnostics)
+	}
+	resp, err := srv.ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: cfg})
+	if err != nil {
+		t.Fatalf("ConfigureProvider: %v", err)
+	}
+	if hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatalf("expected no configure error without lucidity_dashboard_account_name, got: %+v", resp.Diagnostics)
+	}
+}
+
+func TestProvider_RegisteredTypes(t *testing.T) {
+	ctx := context.Background()
+	resp, err := providerserver.NewProtocol6(New("test")())().GetProviderSchema(ctx, &tfprotov6.GetProviderSchemaRequest{})
+	if err != nil {
+		t.Fatalf("GetProviderSchema: %v", err)
+	}
+	var res, ds []string
+	for name := range resp.ResourceSchemas {
+		res = append(res, name)
+	}
+	for name := range resp.DataSourceSchemas {
+		ds = append(ds, name)
+	}
+	sort.Strings(res)
+	sort.Strings(ds)
+	wantRes := []string{"lucidity_service_account", "lucidity_service_account_credential", "lucidity_tenant", "lucidity_user"}
+	wantDS := []string{"lucidity_roles", "lucidity_service_accounts", "lucidity_tenants", "lucidity_users"}
+	if !slices.Equal(res, wantRes) || !slices.Equal(ds, wantDS) {
+		t.Fatalf("resources = %v, data sources = %v; want %v and %v", res, ds, wantRes, wantDS)
+	}
+}
+
+func TestUserAgent(t *testing.T) {
+	for _, tc := range []struct{ version, tf, want string }{
+		{"0.2.0", "1.9.0", "terraform-provider-lucidity/0.2.0 (+https://registry.terraform.io/providers/Devaansh/lucidity) Terraform/1.9.0"},
+		{"dev", "", "terraform-provider-lucidity/dev (+https://registry.terraform.io/providers/Devaansh/lucidity)"},
+	} {
+		if got := userAgent(tc.version, tc.tf); got != tc.want {
+			t.Errorf("userAgent(%q, %q) = %q, want %q", tc.version, tc.tf, got, tc.want)
+		}
+	}
+}
+
+// As in v0.1.x, a credential that isn't known until apply doesn't stop the
+// plan when the environment has one: both belong to the customer's one
+// Lucidity account. Without one, the error names the setting.
+func TestProviderRPC_Configure_UnknownCredential(t *testing.T) {
+	configure := func(t *testing.T, attr string) []*tfprotov6.Diagnostic {
+		t.Helper()
+		set := map[string]tftypes.Value{"lucidity_dashboard_url": strVal(testLucidityDashboardURL)}
+		set[attr] = tftypes.NewValue(tftypes.String, tftypes.UnknownValue)
+		resp, err := newTestProviderServer(t).ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: configValue(t, set)})
+		if err != nil {
+			t.Fatalf("ConfigureProvider: %v", err)
+		}
+		return resp.Diagnostics
+	}
+	for _, attr := range []string{
+		"refresh_token", "refresh_token_file", "refresh_token_command",
+		"client_id", "client_secret", "client_secret_file", "client_secret_command",
+	} {
+		t.Run(attr, func(t *testing.T) {
+			clearCredentialEnv(t)
+			if d := configure(t, attr); len(d) != 1 || !strings.Contains(d[0].Detail, attr+" is not known until apply") {
+				t.Fatalf("without the environment: got %+v, want one error naming %s", d, attr)
+			}
+			t.Setenv("LUCIDITY_REFRESH_TOKEN", "env-token")
+			if d := configure(t, attr); len(d) != 0 {
+				t.Fatalf("with the environment: got %+v, want none", d)
+			}
+		})
+	}
+	t.Run("lucidity_dashboard_url", func(t *testing.T) {
+		clearCredentialEnv(t)
+		t.Setenv("LUCIDITY_REFRESH_TOKEN", "env-token")
+		if d := configure(t, "lucidity_dashboard_url"); len(d) != 1 || !strings.Contains(d[0].Detail, "lucidity_dashboard_url is not known until apply") {
+			t.Fatalf("got %+v", d)
+		}
+	})
+}
+
+// The two tuning settings fall back to their defaults while unknown.
+func TestProviderRPC_Configure_AcceptsUnknownTuning(t *testing.T) {
+	unknown := tftypes.NewValue(tftypes.Number, tftypes.UnknownValue)
+	resp, err := newTestProviderServer(t).ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: configValue(t, map[string]tftypes.Value{
+		"refresh_token": strVal("x"), "lucidity_dashboard_url": strVal(testLucidityDashboardURL),
+		"max_parallel_requests": unknown, "proactive_refresh_buffer_minutes": unknown,
+	})})
+	if err != nil || hasErrorDiagnostic(resp.Diagnostics) {
+		t.Fatalf("got %v / %+v", err, resp.Diagnostics)
 	}
 }

@@ -7,7 +7,102 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and
 this project intends to follow [Semantic Versioning](https://semver.org/)
 once it reaches a stable release cadence.
 
-## [Unreleased]
+## [0.2.0] - Unreleased
+
+_Author: Swapnesh Kumar._
+
+Drop-in upgrade from v0.1.x: existing provider blocks, `lucidity_tenant`
+configurations (AWS, Azure, GCP) and state work unchanged, and existing
+refresh tokens keep working. The README's "Upgrading from v0.1.x" section
+lists what differs and when you need to act.
+
+### Added
+
+- Service account authentication: `client_id` (or `LUCIDITY_CLIENT_ID`) plus
+  one of `client_secret`, `client_secret_file`, `client_secret_command` (or
+  `LUCIDITY_CLIENT_SECRET`). Use either a refresh token or service account
+  credentials, never both; mixing them fails at validate time, and both
+  types set only in the environment is an error.
+- `lucidity_service_account` resource (create, read, update, delete,
+  import): name, description, `enabled` and tenant roles (`permissions`),
+  all updatable in place, on the revamped Service Account API
+  (`/v1/service-accounts`). Needs an account admin's refresh token. If the
+  account is created but its roles can't be set, the apply warns and the
+  next one finishes in place: the account is never recreated.
+- `lucidity_service_account_credential` resource: a client ID and secret
+  (secret stored in state, marked sensitive). Expired or revoked
+  credentials are removed on refresh and recreated on the next apply.
+- `lucidity_service_accounts` data source.
+- `lucidity_user` resource (invite, update, delete, import by ID or email):
+  one role per cloud account (`role_assignments`), or `is_account_admin`, on
+  the User Management API (`/v1/users`). Needs an account admin's refresh
+  token. Deleting a user is permanent, so the plan warns about it. If the
+  answer to an invite is lost, the user is adopted, never invited twice or
+  recreated.
+- `lucidity_users` (filters: `email`, `role`, `status`) and `lucidity_roles`
+  data sources.
+- `tenant_id` (optional) on the `lucidity_tenants` and
+  `lucidity_service_accounts` data sources: the Lucidity tenant the calls
+  act on, sent as the `X-tenant` header. Needed when authenticating as a
+  service account; unset, no header is sent (no change for existing
+  configurations).
+- 429 responses are retried after `Retry-After` (at most 60 seconds) or the
+  usual backoff. Calls that create something are never repeated.
+- Requests carry a `User-Agent` with the provider and Terraform versions.
+
+### Changed
+
+- Authentication moved to the revamped token endpoint
+  `POST /v1/oauth2/token` (was `/external/api/v1/auth/user-token/refresh`).
+  The token response is read from the standard envelope (a bare
+  `{"accessToken": ...}` is still accepted). Existing refresh tokens keep
+  working.
+- Calls to the revamped API send `Authorization: Bearer <token>`. Calls to
+  the Public Tenant API (`/external/...`) keep the raw token, as it
+  documents. `X-Authtype: lucidity_access_token` is sent on both.
+- A 401 now says which credential type was rejected (refresh token or
+  service account), with the causes the token endpoint documents.
+- AWS tenants use the revamped Tenant Linking API: `POST /v1/tenants/aws/onboard`,
+  `PATCH /v1/tenants/aws`, `PUT /v1/tenants/aws/deboard` (account ID at the
+  top level of the body), and `GET /v1/tenants` for listing every cloud
+  (falling back to the v0.1.x list if a deployment answers 404). Update and
+  deboard of Azure and GCP tenants stay on the Public Tenant API, as in
+  v0.1.x.
+- Refresh reads a tenant with `GET /v1/tenants/{tenantId}` when `tenant_id`
+  is known, instead of listing every tenant. A 404 is confirmed against the
+  list before the tenant is removed from state.
+- `lucidity_tenant`: `cloud_entity_information.cloud_provider` is optional
+  and defaults to `AWS`. Configs that set it keep working.
+- Provider: `lucidity_dashboard_account_name` is optional. No Lucidity API
+  takes it or can check it against the credentials, so it has no effect;
+  configs that set it keep working.
+- Onboard reports missing IAM permissions (revamped 400) as an actionable
+  error, and recognises the revamped "already deboarded" conflict.
+- Error `details` from the enveloped error body are shown.
+- Responses without the `{success,data,error,requestId}` envelope are now
+  decoded directly, and flat `{code,message,details}` error bodies are
+  parsed (code, message and details shown) instead of reported as
+  `UNKNOWN`.
+
+### Fixed
+
+- A 2xx response that says `success: false` is reported as an error, with
+  its code, message and requestId, instead of being taken as a success.
+- `lucidity_tenant`: `aws_iam_external_id` accepts any external ID AWS
+  allows, including the `lucidity-<uuid>` values the Lucidity dashboard
+  generates. v0.1.x accepted only a plain UUID, so a tenant set up with the
+  dashboard's external ID couldn't be managed in Terraform.
+- `lucidity_tenant`: when Lucidity's check of the IAM role fails during
+  onboarding (500 `Tenant PermissionCheck Failed`), the apply fails at once
+  and lists what to check. It used to re-list tenants for over two minutes
+  and report an unknown outcome. The same failure on an update now explains
+  the likely cause.
+- `lucidity_tenant`: onboarding an AWS account that is linked to another
+  Lucidity account says so, instead of only suggesting `terraform import`.
+- A service account that can sign in but has no role on any tenant gets an
+  error saying so, instead of one blaming its client ID or secret.
+- `lucidity_service_account`: creating one with a deleted service account's
+  name says the name can't be reused, instead of "already exists".
 
 ## [0.1.7] - 2026-10-10
 

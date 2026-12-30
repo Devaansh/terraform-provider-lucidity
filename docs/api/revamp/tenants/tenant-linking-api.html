@@ -1,0 +1,457 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Tenant Linking API</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a sticky endpoint index sits beside it on wide screens and becomes chips on phones. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --fg: #19212c;
+  --muted: #586374;
+  --line: #dce1e8;
+  --accent: #2753c9;
+  --code-bg: #111821;
+  --code-fg: #d7dee8;
+  --code-key: #8fb4ff;
+  --code-str: #9fd6a8;
+  --code-lit: #f0b77a;
+  --post: #0b7a5c;
+  --put: #9a5a00;
+  --patch: #6a4bd1;
+  --ok: #0b7a5c;
+  --warn: #a35a00;
+  --err: #b42336;
+  --chip: #eef1f5;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Public Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1218; --surface: #151b24; --fg: #e5e9ef; --muted: #98a3b3; --line: #273041;
+    --accent: #85a2ff; --code-bg: #0a0e14; --code-fg: #d7dee8;
+    --post: #4cc9a0; --put: #f0a94a; --patch: #a993ff;
+    --ok: #4cc9a0; --warn: #f0a94a; --err: #ff7d8d; --chip: #1d2531;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1218; --surface: #151b24; --fg: #e5e9ef; --muted: #98a3b3; --line: #273041;
+  --accent: #85a2ff; --code-bg: #0a0e14; --code-fg: #d7dee8;
+  --post: #4cc9a0; --put: #f0a94a; --patch: #a993ff;
+  --ok: #4cc9a0; --warn: #f0a94a; --err: #ff7d8d; --chip: #1d2531;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 64px;
+}
+.page { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px; }
+@media (max-width: 860px) { .page { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 2rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+:not(pre) > code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+nav.index { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; display: grid; gap: 6px; }
+nav.index .label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 4px; }
+nav.index a { display: flex; gap: 8px; align-items: center; text-decoration: none; color: var(--fg); padding: 6px 8px; border-radius: 6px; font-size: 0.9rem; }
+nav.index a:hover { background: var(--chip); }
+@media (max-width: 860px) {
+  nav.index { position: static; display: flex; flex-wrap: wrap; gap: 8px; }
+  nav.index .label { width: 100%; }
+  nav.index a { background: var(--surface); border: 1px solid var(--line); }
+}
+
+main { display: grid; gap: 48px; min-width: 0; }
+header.top { display: grid; gap: 12px; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 4px 0 0; font-size: 0.9rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.note { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; color: var(--muted); font-size: 0.9rem; }
+
+section.block { display: grid; gap: 18px; min-width: 0; }
+.endpoint-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.method { font-family: var(--font-mono); font-weight: 500; font-size: 0.78rem; letter-spacing: 0.04em; padding: 3px 8px; border-radius: 5px; color: var(--surface); }
+.method.POST { background: var(--post); } .method.PUT { background: var(--put); } .method.PATCH { background: var(--patch); }
+.path { font-family: var(--font-mono); font-size: 1rem; overflow-wrap: anywhere; }
+.was { font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+
+.code { background: var(--code-bg); color: var(--code-fg); border-radius: 8px; overflow: hidden; min-width: 0; }
+.code-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 6px; border-bottom: 1px solid #ffffff14; }
+.tabs { display: flex; gap: 2px; }
+.tab, .copy { font: 500 0.78rem var(--font-body); color: var(--code-fg); background: transparent; border: 0; padding: 5px 10px; border-radius: 5px; cursor: pointer; opacity: 0.7; }
+.tab[aria-selected="true"] { background: #ffffff1a; opacity: 1; }
+.tab:hover, .copy:hover { opacity: 1; }
+.code-title { font-size: 0.78rem; opacity: 0.7; padding-left: 6px; }
+pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.6; }
+.k { color: var(--code-key); } .s { color: var(--code-str); } .l { color: var(--code-lit); }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td.field { font-family: var(--font-mono); font-size: 0.82rem; white-space: nowrap; }
+td.aspect { font-weight: 600; }
+table.diff { table-layout: fixed; }
+table.diff th:first-child { width: 22%; }
+table.diff td { overflow-wrap: anywhere; }
+#changes p { max-width: none; }
+.req { font-size: 0.75rem; font-weight: 600; color: var(--warn); }
+.opt { font-size: 0.75rem; color: var(--muted); }
+
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .compare { grid-template-columns: minmax(0, 1fr); } }
+
+.responses { display: grid; gap: 14px; }
+.resp { display: grid; gap: 8px; min-width: 0; }
+.resp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 10px; }
+.status { font-family: var(--font-mono); font-weight: 500; font-size: 0.8rem; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; font-variant-numeric: tabular-nums; }
+.status.c2 { color: var(--ok); } .status.c4 { color: var(--warn); } .status.c5 { color: var(--err); }
+.resp-title { font-weight: 600; }
+.errcode { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); }
+.resp .note { margin-top: -2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+
+<div class="page">
+  <nav class="index" aria-label="Endpoints">
+    <div class="label">Endpoints</div>
+    <a href="#onboard"><span class="method POST">POST</span> Onboard</a>
+    <a href="#deboard"><span class="method PUT">PUT</span> Deboard</a>
+    <a href="#update"><span class="method PATCH">PATCH</span> Update</a>
+    <a href="#common">Errors on every endpoint</a>
+    <a href="#changes">What changed</a>
+  </nav>
+
+  <main>
+    <header class="top">
+      <h1>Tenant Linking API</h1>
+      <p>Link, update and unlink AWS accounts as Lucidity tenants. The cloud provider is part of the path (<code>/v1/tenants/{cloudProvider}/...</code>); only <code>aws</code> is supported. It's case-insensitive, so <code>AWS</code> and <code>Aws</code> work too.</p>
+      <dl class="facts">
+        <dt>Base URL</dt><dd><code>https://dash-back.lucidity.dev</code></dd>
+        <dt>Auth</dt><dd><code>Authorization: Bearer &lt;access-token&gt;</code>, from <code>POST /v1/oauth2/token</code> (tokens last 15 minutes)</dd>
+        <dt>Body</dt><dd><code>Content-Type: application/json</code></dd>
+        <dt>Errors</dt><dd>Branch on <code>error.code</code>. <code>error.message</code> is free text and may change.</dd>
+      </dl>
+    </header>
+
+    <section class="block" id="setup" aria-labelledby="setup-h">
+      <h2 id="setup-h">Before you call</h2>
+      <p>The curl examples read the host and token from two shell variables. Get a token with a user refresh token, or with <code>clientId</code> and <code>clientSecret</code> for a service account.</p>
+      <div class="code" data-copy-scope>
+        <div class="code-bar"><span class="code-title">shell</span><button class="copy" type="button">Copy</button></div>
+<pre data-copy-source>export BASE_URL="https://dash-back.lucidity.dev"
+
+curl -X POST "$BASE_URL/v1/oauth2/token" \
+  -H "Content-Type: application/json" \
+  -d '{ "refreshToken": "&lt;accessKey&gt;.&lt;secretKey&gt;" }'
+
+export ACCESS_TOKEN="&lt;access token from the response&gt;"</pre>
+      </div>
+      <p class="note">Every response uses the same envelope: <code>success</code>, then <code>data</code> on success or <code>error</code> on failure, and a <code>requestId</code> to quote when reporting a problem.</p>
+    </section>
+
+    <div id="endpoints" style="display:grid;gap:48px;min-width:0"></div>
+
+    <section class="block" id="common" aria-labelledby="common-h">
+      <h2 id="common-h">Errors on every endpoint</h2>
+      <div class="responses" id="common-responses"></div>
+      <p class="note">Fields the API doesn't know are ignored without an error, so a body sent in the old shape fails on its missing fields rather than on the extra ones. The old <code>/external/client/api/v1/tenants/...</code> endpoints still accept the previous request bodies.</p>
+    </section>
+
+    <section class="block" id="changes" aria-labelledby="changes-h">
+      <h2 id="changes-h">What changed from the previous version</h2>
+      <p>The previous version is the <code>/external/client/api/v1/tenants/...</code> endpoints. They still work with their old bodies. Tenant behaviour is unchanged: the same checks run, the same tenant is created, and success responses have the same shape.</p>
+      <div class="table-wrap">
+        <table class="diff">
+          <thead><tr><th></th><th>Previous</th><th>New</th></tr></thead>
+          <tbody>
+            <tr><td class="aspect">Paths</td>
+              <td><code>POST /external/client/api/v1/tenants/onboard</code><br><code>PUT /external/client/api/v1/tenants/deboard</code><br><code>PATCH /external/client/api/v1/tenants</code></td>
+              <td><code>POST /v1/tenants/aws/onboard</code><br><code>PUT /v1/tenants/aws/deboard</code><br><code>PATCH /v1/tenants/aws</code></td></tr>
+            <tr><td class="aspect">Cloud provider</td>
+              <td>In the body as <code>cloudEntityInformation.cloudProvider</code>. Exact uppercase only: <code>AWS</code>, <code>AZURE</code> or <code>GCP</code>.</td>
+              <td>In the path. Case and surrounding spaces are ignored. Only <code>aws</code> is accepted.</td></tr>
+            <tr><td class="aspect">Cloud fields</td>
+              <td>One shared object for every cloud, including <code>azureDirectoryId</code>, <code>azureServicePrincipalId</code> and <code>cloudEntityName</code>.</td>
+              <td>AWS fields only: <code>cloudProviderAccountId</code>, <code>externalId</code>, <code>awsIAMRoleName</code>, <code>awsIAMPolicyName</code>. Any other field is ignored.</td></tr>
+            <tr><td class="aspect">Deboard body</td>
+              <td>Wrapped: <code>cloudEntityInformation.cloudProvider</code> and <code>cloudEntityInformation.cloudProviderAccountId</code>.</td>
+              <td>Flat: just <code>cloudProviderAccountId</code>.</td></tr>
+            <tr><td class="aspect">Unsupported cloud</td>
+              <td>Onboard: <code>cloudProvider must be one of AWS, AZURE, GCP.</code><br>Deboard and update: <code>VALIDATION_ERROR</code> on <code>cloudEntityInformation.cloudProvider</code>.</td>
+              <td>Every endpoint: <code>Cloud provider 'xyz' is not supported. Only aws is supported.</code></td></tr>
+            <tr><td class="aspect">Wrong value type</td>
+              <td><code>Malformed or unreadable request body.</code></td>
+              <td><code>Invalid value for &lt;field path&gt;.</code>, e.g. <code>cloudEntityInformation.cloudProviderAccountId</code>. The <code>/external</code> endpoints now return this too.</td></tr>          </tbody>
+        </table>
+      </div>
+      <h3>Onboard body</h3>
+      <div class="compare" id="compare-onboard"></div>
+      <h3>Deboard body</h3>
+      <div class="compare" id="compare-deboard"></div>
+      <h3>Update body</h3>
+      <div class="compare" id="compare-update"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const ACCOUNT = "123456789012";
+
+const err = (code, message, details) => ({
+  success: false,
+  error: Object.assign({ code, message }, details ? { details } : {}),
+  requestId: "860de3a1e540406fa9997797d3a74d3e"
+});
+const ok = (data, requestId) => ({ success: true, data, requestId });
+
+const ENDPOINTS = [
+  {
+    id: "onboard", method: "POST", path: "/v1/tenants/aws/onboard", was: "POST /external/client/api/v1/tenants/onboard",
+    title: "Onboard an AWS account",
+    summary: "Creates a tenant for an AWS account under your Lucidity account, after checking that the IAM role grants the permissions Lucidity needs. Only AUTOSCALER can be enabled for now.",
+    body: {
+      cloudEntityInformation: {
+        cloudProviderAccountId: ACCOUNT,
+        externalId: "b2f471dd-2363-4b9a-a421-98ba93162451",
+        awsIAMRoleName: "LucidityRole",
+        awsIAMPolicyName: "LucidityPolicy"
+      },
+      displayName: "Acme Prod",
+      skipCloudPermissionCheck: false,
+      productList: ["AUTOSCALER"]
+    },
+    fields: [
+      ["cloudEntityInformation.cloudProviderAccountId", "string", true, "12-digit AWS account ID."],
+      ["cloudEntityInformation.externalId", "string", true, "External ID in the IAM role's trust policy."],
+      ["cloudEntityInformation.awsIAMRoleName", "string", true, "Role name only, not the ARN."],
+      ["cloudEntityInformation.awsIAMPolicyName", "string", true, "Name of the policy attached to the role."],
+      ["displayName", "string", true, "Name shown for the tenant in the dashboard."],
+      ["skipCloudPermissionCheck", "boolean", false, "Defaults to false. Set true to skip the IAM permission check."],
+      ["productList", "string[]", true, "Only AUTOSCALER is accepted for now."]
+    ],
+    responses: [
+      { status: 201, title: "Tenant onboarded", body: ok({
+          tenantId: "acme_" + ACCOUNT, cloudProvider: "AWS", cloudProviderAccountId: ACCOUNT,
+          displayName: "Acme Prod", status: "ACTIVE", products: ["AUTOSCALER"]
+        }, "5c5d6e7a9a094714b4db1c5271f0b657") },
+      { status: 400, title: "Required field missing", body: err("INVALID_REQUEST", "externalId must not be blank."),
+        note: "The same message names whichever field is missing. An empty productList returns \"productList must not be empty.\"" },
+      { status: 400, title: "Product not available yet", body: err("INVALID_REQUEST", "productList currently supports only AUTOSCALER.") },
+      { status: 400, title: "Unknown product", body: err("INVALID_REQUEST", "\"STORAGE\" is not a supported product.") },
+      { status: 400, title: "IAM role is missing permissions", body: err("INVALID_REQUEST", "Onboard failed due to missing cloud permissions: <missing permissions>"),
+        note: "Only when skipCloudPermissionCheck is false." },
+      { status: 409, title: "AWS account already has a tenant", body: err("CONFLICT", "A tenant already exists for cloudProviderAccountId '" + ACCOUNT + "'."),
+        note: "Checked across all Lucidity accounts: an AWS account can have only one active tenant." },
+      { status: 409, title: "AWS account was deboarded", body: err("CONFLICT", "An already deboarded tenant exists for cloudProviderAccountId '" + ACCOUNT + "'; re-onboarding support does not exist right now.") },
+      { status: 422, title: "Wrong value type", body: err("UNPROCESSABLE_ENTITY", "Invalid value for skipCloudPermissionCheck.") }
+    ]
+  },
+  {
+    id: "deboard", method: "PUT", path: "/v1/tenants/aws/deboard", was: "PUT /external/client/api/v1/tenants/deboard",
+    title: "Deboard an AWS account",
+    summary: "Marks the tenant for an AWS account as INACTIVE. Safe to repeat: deboarding a tenant that is already inactive succeeds with ALREADY_DE_BOARDED.",
+    body: { cloudProviderAccountId: ACCOUNT },
+    fields: [
+      ["cloudProviderAccountId", "string", true, "AWS account ID of the tenant. Sent at the top level, not inside cloudEntityInformation."]
+    ],
+    responses: [
+      { status: 200, title: "Tenant deboarded", body: ok({
+          cloudProviderAccountId: ACCOUNT, status: "DE_BOARDED",
+          message: "cloudProviderAccountId '" + ACCOUNT + "' has been marked INACTIVE."
+        }, "a41f0c2d7e8b4c55b0e19f3a6d2c8e71") },
+      { status: 200, title: "Tenant was already deboarded", body: ok({
+          cloudProviderAccountId: ACCOUNT, status: "ALREADY_DE_BOARDED",
+          message: "cloudProviderAccountId '" + ACCOUNT + "' is already deboarded."
+        }, "f2b9d81e04c34a7d9e6b5a1c0d3f7e28") },
+      { status: 400, title: "Account ID missing or blank", body: err("VALIDATION_ERROR", "Request validation failed",
+          [{ field: "cloudProviderAccountId", message: "must not be blank" }]),
+        note: "Also what you get when the ID is wrapped in cloudEntityInformation: the wrapper is ignored." },
+      { status: 404, title: "No tenant for this AWS account", body: err("NOT_FOUND", "No tenant exists for cloudProviderAccountId '" + ACCOUNT + "'; nothing to deboard.") }
+    ]
+  },
+  {
+    id: "update", method: "PATCH", path: "/v1/tenants/aws", was: "PATCH /external/client/api/v1/tenants",
+    title: "Update an AWS tenant",
+    summary: "Changes an ACTIVE tenant's display name and IAM details. Send displayName, at least one AWS field, or both. Changing the role name or external ID re-validates the AWS account before anything is saved.",
+    body: {
+      cloudEntityInformation: {
+        cloudProviderAccountId: ACCOUNT,
+        awsIAMRoleName: "LucidityRoleV2",
+        awsIAMPolicyName: "LucidityPolicyV2",
+        externalId: "a1b2c3d4-5678-90ab-cdef-1234567890ab"
+      },
+      displayName: "Acme Prod (renamed)"
+    },
+    fields: [
+      ["cloudEntityInformation.cloudProviderAccountId", "string", true, "Identifies the tenant to update."],
+      ["cloudEntityInformation.awsIAMRoleName", "string", false, "New role name; rebuilds the role ARN."],
+      ["cloudEntityInformation.awsIAMPolicyName", "string", false, "New policy name."],
+      ["cloudEntityInformation.externalId", "string", false, "New external ID. Must already match the role's sts:ExternalId condition."],
+      ["displayName", "string", false, "New dashboard name. Omit to keep the current one."]
+    ],
+    responses: [
+      { status: 200, title: "Tenant updated", body: ok({
+          tenantId: "acme_" + ACCOUNT, cloudProvider: "AWS", cloudProviderAccountId: ACCOUNT,
+          displayName: "Acme Prod (renamed)", status: "ACTIVE"
+        }, "0d7c3e9a51b24f6e8a2d4c1b9e7f3a60") },
+      { status: 400, title: "Account ID missing or blank", body: err("VALIDATION_ERROR", "Request validation failed",
+          [{ field: "cloudEntityInformation.cloudProviderAccountId", message: "must not be blank" }]) },
+      { status: 400, title: "Nothing to update", body: err("INVALID_REQUEST", "Nothing to update: provide displayName and/or a provider field") },
+      { status: 404, title: "No tenant for this AWS account", body: err("NOT_FOUND", "No tenant exists for cloudProviderAccountId '" + ACCOUNT + "'.") },
+      { status: 409, title: "Tenant is not active", body: err("CONFLICT", "Tenant for cloudProviderAccountId '" + ACCOUNT + "' is not ACTIVE; cannot update.") }
+    ]
+  }
+];
+
+const COMMON = [
+  { status: 400, title: "Cloud provider not supported", body: err("INVALID_REQUEST", "Cloud provider 'xyz' is not supported. Only aws is supported."),
+    note: "Returned for any value other than aws in the path. Case and surrounding spaces are ignored, so AWS and Aws are accepted." },
+  { status: 400, title: "Body is not valid JSON", body: err("INVALID_REQUEST", "Malformed or unreadable request body.") },
+  { status: 401, title: "Missing or expired token", body: null,
+    note: "Returned by the authentication layer before the API runs, so only the status code is guaranteed." },
+  { status: 403, title: "Wrong X-Authtype header", body: err("FORBIDDEN", "Unsupported X-Authtype value. Must be 'lucidity_access_token', 'auth0' or 'mcp'.") },
+  { status: 405, title: "Old path without the provider", body: err("METHOD_NOT_ALLOWED", "Request method 'POST' not supported"),
+    note: "POST /v1/tenants/onboard, PUT /v1/tenants/deboard and PATCH /v1/tenants no longer exist." },
+  { status: 500, title: "Server error", body: err("INTERNAL_ERROR", "An internal error occurred") }
+];
+
+const PREVIOUS_BODIES = {
+  onboard: {
+    cloudEntityInformation: {
+      cloudProvider: "AWS",
+      cloudProviderAccountId: ACCOUNT,
+      externalId: "b2f471dd-2363-4b9a-a421-98ba93162451",
+      awsIAMRoleName: "LucidityRole",
+      awsIAMPolicyName: "LucidityPolicy"
+    },
+    displayName: "Acme Prod",
+    skipCloudPermissionCheck: false,
+    productList: ["AUTOSCALER"]
+  },
+  deboard: {
+    cloudEntityInformation: {
+      cloudProvider: "AWS",
+      cloudProviderAccountId: ACCOUNT
+    }
+  },
+  update: {
+    cloudEntityInformation: {
+      cloudProvider: "AWS",
+      cloudProviderAccountId: ACCOUNT,
+      awsIAMRoleName: "LucidityRoleV2",
+      awsIAMPolicyName: "LucidityPolicyV2",
+      externalId: "a1b2c3d4-5678-90ab-cdef-1234567890ab"
+    },
+    displayName: "Acme Prod (renamed)"
+  }
+};
+
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const highlight = json => esc(json).replace(
+  /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\b\d+(?:\.\d+)?\b/g,
+  (m, str, colon) => str ? (colon ? `<span class="k">${str}</span>${colon}` : `<span class="s">${str}</span>`) : `<span class="l">${m}</span>`
+);
+const pretty = obj => JSON.stringify(obj, null, 2);
+const curlFor = ep => [
+  `curl -X ${ep.method} "$BASE_URL${ep.path}" \\`,
+  `  -H "Authorization: Bearer $ACCESS_TOKEN" \\`,
+  `  -H "Content-Type: application/json" \\`,
+  `  -d '${pretty(ep.body)}'`
+].join("\n");
+
+function codeBlock(title, panes) {
+  const tabs = panes.length > 1
+    ? `<div class="tabs" role="tablist">${panes.map(p => `<button class="tab" type="button" role="tab" data-view="${p.view}">${p.label}</button>`).join("")}</div>`
+    : `<span class="code-title">${title}</span>`;
+  const pres = panes.map(p => `<pre data-copy-source ${panes.length > 1 ? `data-view="${p.view}"` : ""}>${p.html}</pre>`).join("");
+  return `<div class="code" data-copy-scope><div class="code-bar">${tabs}<button class="copy" type="button">Copy</button></div>${pres}</div>`;
+}
+
+function responseCard(r) {
+  const cls = "c" + String(r.status)[0];
+  const code = r.body && r.body.error ? `<span class="errcode">${r.body.error.code}</span>` : "";
+  const note = r.note ? `<p class="note">${esc(r.note)}</p>` : "";
+  const body = r.body ? codeBlock("response", [{ view: "json", label: "JSON", html: highlight(pretty(r.body)) }]) : "";
+  return `<div class="resp"><div class="resp-head"><span class="status ${cls}">${r.status}</span><span class="resp-title">${esc(r.title)}</span>${code}</div>${note}${body}</div>`;
+}
+
+function fieldTable(fields) {
+  const rows = fields.map(([name, type, required, desc]) =>
+    `<tr><td class="field">${name}</td><td class="mono">${type}</td><td>${required ? '<span class="req">Required</span>' : '<span class="opt">Optional</span>'}</td><td>${esc(desc)}</td></tr>`
+  ).join("");
+  return `<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th></th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function endpointSection(ep) {
+  return `<section class="block" id="${ep.id}" aria-labelledby="${ep.id}-h">
+    <h2 id="${ep.id}-h">${ep.title}</h2>
+    <div class="endpoint-head"><span class="method ${ep.method}">${ep.method}</span><span class="path">${ep.path}</span><span class="was">replaces ${ep.was}</span></div>
+    <p>${esc(ep.summary)}</p>
+    <h3>Request</h3>
+    ${codeBlock("request", [
+      { view: "json", label: "JSON", html: highlight(pretty(ep.body)) },
+      { view: "curl", label: "curl", html: esc(curlFor(ep)) }
+    ])}
+    ${fieldTable(ep.fields)}
+    <h3>Responses</h3>
+    <div class="responses">${ep.responses.map(responseCard).join("")}</div>
+  </section>`;
+}
+
+function compareBlocks(id) {
+  const ep = ENDPOINTS.find(e => e.id === id);
+  return codeBlock("previous · " + ep.was, [{ view: "before", html: highlight(pretty(PREVIOUS_BODIES[id])) }])
+    + codeBlock("new · " + ep.method + " " + ep.path, [{ view: "after", html: highlight(pretty(ep.body)) }]);
+}
+
+document.getElementById("endpoints").innerHTML = ENDPOINTS.map(endpointSection).join("");
+document.getElementById("common-responses").innerHTML = COMMON.map(responseCard).join("");
+document.getElementById("compare-onboard").innerHTML = compareBlocks("onboard");
+document.getElementById("compare-deboard").innerHTML = compareBlocks("deboard");
+document.getElementById("compare-update").innerHTML = compareBlocks("update");
+
+function showView(view) {
+  document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.view === view)));
+  document.querySelectorAll("pre[data-view]").forEach(p => { p.hidden = p.dataset.view !== view; });
+  try { localStorage.setItem("tenantApiView", view); } catch (e) {}
+}
+let initialView = "json";
+try { initialView = localStorage.getItem("tenantApiView") || "json"; } catch (e) {}
+showView(initialView === "curl" ? "curl" : "json");
+
+document.addEventListener("click", e => {
+  const tab = e.target.closest(".tab");
+  if (tab) { showView(tab.dataset.view); return; }
+  const btn = e.target.closest(".copy");
+  if (!btn) return;
+  const pre = [...btn.closest("[data-copy-scope]").querySelectorAll("pre[data-copy-source]")].find(p => !p.hidden);
+  const text = pre.textContent;
+  const done = label => { btn.textContent = label; setTimeout(() => { btn.textContent = "Copy"; }, 1400); };
+  const selectFallback = () => {
+    const range = document.createRange(); range.selectNodeContents(pre);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    done("Selected");
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => done("Copied"), selectFallback);
+  } else {
+    selectFallback();
+  }
+});
+</script>
+
+</body></html>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -33,21 +34,20 @@ var (
 	_ resource.ResourceWithModifyPlan     = &tenantResource{}
 )
 
-// uuidPattern validates aws_iam_external_id client-side. Live testing
-// confirmed Lucidity's own onboard API applies no server-side format check
-// on this field at all (a non-UUID string is silently accepted, then only
-// fails much later — and ambiguously — when AssumeRole's trust-policy
-// condition doesn't match). Catching an obvious typo at plan time, before
-// any API call, is strictly better than that ambiguous downstream failure.
-var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+// awsExternalIDPattern is the format AWS allows for sts:ExternalId. Don't
+// narrow it: the Lucidity dashboard generates "lucidity-<uuid>", and
+// customers may use their own values. Lucidity applies no format check, so
+// this catches stray spaces and characters before any API call. The
+// 1224-character limit is separate because Go caps regexp repeats at 1000.
+var awsExternalIDPattern = regexp.MustCompile(`^[A-Za-z0-9_+=,.@:/-]+$`)
 
 // awsAccountIDPattern validates cloud_provider_account_id when
 // cloud_provider is AWS — checked in ValidateConfig, not as a schema
-// Validator, since the field is shared with AZURE/GCP (subscription ID/
-// name, project ID) which don't share this exact-12-digits shape. Lucidity
-// applies no format check on this field server-side either, so a malformed
-// value was previously only caught much later as the same ambiguous
-// cloud-account-validation failure as a wrong-but-well-formed account.
+// Validator, so the field can take Azure/GCP shapes once Lucidity supports
+// those clouds. Lucidity applies no format check on this field server-side
+// either, so a malformed value was previously only caught much later as the
+// same ambiguous cloud-account-validation failure as a wrong-but-well-formed
+// account.
 var awsAccountIDPattern = regexp.MustCompile(`^\d{12}$`)
 
 func newTenantResource() resource.Resource {
@@ -107,16 +107,20 @@ func (r *tenantResource) Configure(_ context.Context, req resource.ConfigureRequ
 func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "Connects one cloud account to Lucidity as a managed tenant. One resource per cloud account. " +
-			"Onboarding (terraform apply creating a NEW resource) is AWS-only for now — Lucidity's Azure/GCP onboarding API isn't complete yet and returns 400 INVALID_REQUEST; support is pending a future Lucidity release. " +
-			"AZURE and GCP tenants can still be managed here via terraform import (they already exist on Lucidity some other way): List, Update, and Deboard all accept every provider. " +
+			"Onboarding (terraform apply creating a NEW resource) is AWS-only for now; Azure and GCP onboarding will follow in a later Lucidity release. " +
+			"AZURE and GCP tenants that already exist on Lucidity can be managed here via terraform import (update and deboard accept them). " +
 			"Deboarding is IRREVERSIBLE via API: see lucidity_dashboard_account_delete_protection and lucidity_account_destroy_behavior below before running terraform destroy.",
 		Blocks: map[string]schema.Block{
 			"cloud_entity_information": schema.SingleNestedBlock{
 				Description: "Cloud account identity and access details.",
 				Attributes: map[string]schema.Attribute{
+					// Optional with a default AWS (onboarding is AWS-only); configs
+					// from v0.1.x that set it keep working.
 					"cloud_provider": schema.StringAttribute{
-						Required:    true,
-						Description: "AWS, AZURE, or GCP. Onboarding a brand-new resource is AWS-only for now (Azure/GCP onboarding isn't complete on Lucidity's side yet and returns 400 INVALID_REQUEST — pending a future Lucidity release) — an AZURE/GCP resource can only enter Terraform via `terraform import` of a tenant that already exists on Lucidity.",
+						Optional:    true,
+						Computed:    true,
+						Default:     stringdefault.StaticString("AWS"),
+						Description: "AWS (default), AZURE, or GCP. Onboarding a new tenant is AWS-only for now; an AZURE or GCP resource can only enter Terraform via `terraform import` of a tenant that already exists on Lucidity.",
 						Validators: []validator.String{
 							stringvalidator.OneOf("AWS", "AZURE", "GCP"),
 						},
@@ -127,18 +131,19 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					"cloud_provider_account_id": schema.StringAttribute{
 						Required: true,
 						Description: "The cloud's own identifier for the account: the AWS account ID, the Azure subscription ID (or subscription name), or the GCP project ID. Not a display name. " +
-							"For AWS specifically, must be exactly 12 digits — validated client-side, since Lucidity's own API applies no format check here either.",
+							"For AWS, must be exactly 12 digits — validated client-side, since Lucidity's own API applies no format check here either.",
 						PlanModifiers: []planmodifier.String{
 							stringplanmodifier.RequiresReplace(),
 						},
 					},
 					"aws_iam_external_id": schema.StringAttribute{
 						Optional: true,
-						Description: "AWS only — required for onboarding, ignored for AZURE/GCP. Must be a UUID (Lucidity's own API applies no format check server-side, so this provider validates it client-side to catch typos before any API call). Generate one yourself and put it in your IAM role's trust policy. Lucidity sends it on every AssumeRole so your role only trusts requests carrying it. " +
+						Description: "AWS only — required for onboarding, ignored for AZURE/GCP. Must match the `sts:ExternalId` condition in your IAM role's trust policy. Use the external ID shown in the Lucidity dashboard's AWS setup step (`lucidity-` followed by a UUID) or generate your own, such as a UUID; any value AWS accepts works. Lucidity sends it on every AssumeRole so your role only trusts requests carrying it. " +
 							"Readable and updatable in place: Lucidity returns it from List (so `terraform import` recovers it and drift is detected) and accepts a new value via update. " +
 							"To rotate it, update your IAM role's trust policy FIRST, then change this value — Lucidity re-validates by assuming your role with the new value, and rejects the update if the trust policy doesn't already match.",
 						Validators: []validator.String{
-							stringvalidator.RegexMatches(uuidPattern, "must be a valid UUID (e.g. 8f14e45f-ceea-4331-9f5e-111111111111)"),
+							stringvalidator.LengthBetween(2, 1224),
+							stringvalidator.RegexMatches(awsExternalIDPattern, "may only contain letters, digits and the characters _+=,.@:/- (no spaces)"),
 						},
 					},
 					"aws_iam_role_name": schema.StringAttribute{
@@ -151,11 +156,11 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					},
 					"azure_service_principal_id": schema.StringAttribute{
 						Optional:    true,
-						Description: "AZURE only. New service principal id. Not usable at onboard time (Azure onboarding isn't supported) — only meaningful when updating an imported AZURE tenant. Updatable in-place; merged into Lucidity's stored authInfo.",
+						Description: "AZURE only. Service principal ID. Only meaningful when updating an imported AZURE tenant (Azure onboarding isn't supported yet). Updatable in place; merged into Lucidity's stored auth details.",
 					},
 					"azure_directory_id": schema.StringAttribute{
 						Optional:    true,
-						Description: "AZURE only. AD directory (tenant) id. Not usable at onboard time (Azure onboarding isn't supported) — only meaningful when updating an imported AZURE tenant. Updatable in-place; merged into Lucidity's stored authInfo.",
+						Description: "AZURE only. Azure AD directory (tenant) ID. Only meaningful when updating an imported AZURE tenant (Azure onboarding isn't supported yet). Updatable in place; merged into Lucidity's stored auth details.",
 					},
 				},
 			},
@@ -178,7 +183,7 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"lucidity_product_list": schema.ListAttribute{
 				Optional:    true,
 				ElementType: types.StringType,
-				Description: "AWS only — required for onboarding (non-empty), ignored for AZURE/GCP (Update doesn't accept it for any provider, and List never returns it, so it can't be recovered by import either). Only \"AUTOSCALER\" is supported today. Not updatable via any documented API — changing a value already recorded in state forces a replace (re-onboard). Not returned by List either, so after `terraform import` it is assumed to match your config rather than compared (a future Lucidity release is expected to expose it).",
+				Description: "AWS only — required for onboarding (non-empty), ignored for AZURE/GCP. Update doesn't accept it, and List never returns it, so it can't be recovered by import either. Only \"AUTOSCALER\" is supported today. Not updatable via any documented API — changing a value already recorded in state forces a replace (re-onboard). Not returned by List either, so after `terraform import` it is assumed to match your config rather than compared (a future Lucidity release is expected to expose it).",
 				Validators: []validator.List{
 					listvalidator.SizeAtLeast(1),
 					listvalidator.ValueStringsAre(stringvalidator.OneOf("AUTOSCALER")),
@@ -243,12 +248,11 @@ func (r *tenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 }
 
 // ValidateConfig enforces "AWS onboarding needs these fields" as a config
-// invariant rather than a blanket schema Required — Required would force
-// every AZURE/GCP resource (which only ever enters Terraform via import,
-// since onboarding is AWS-only) to fill in meaningless AWS IAM fields just
-// to satisfy the schema. This runs on every plan (create AND update), which
-// is correct: the invariant "AWS needs these" holds regardless of which
-// operation is happening.
+// invariant rather than a blanket schema Required, so Azure/GCP (which
+// won't need the AWS IAM fields) can be added later without a schema
+// change. This runs on every plan (create AND update), which is correct:
+// the invariant "AWS needs these" holds regardless of which operation is
+// happening.
 func (r *tenantResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var cfg tenantResourceModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
@@ -256,8 +260,9 @@ func (r *tenantResource) ValidateConfig(ctx context.Context, req resource.Valida
 		return
 	}
 
+	// Unset means AWS (the schema default), so the AWS checks apply then too.
 	cloudProvider := cfg.CloudEntityInformation.CloudProvider
-	if cloudProvider.IsUnknown() || cloudProvider.IsNull() || cloudProvider.ValueString() != "AWS" {
+	if cloudProvider.IsUnknown() || (!cloudProvider.IsNull() && cloudProvider.ValueString() != "AWS") {
 		return
 	}
 
@@ -288,7 +293,7 @@ func (r *tenantResource) ValidateConfig(ctx context.Context, req resource.Valida
 		resp.Diagnostics.AddError(
 			"Missing required fields for AWS onboarding",
 			fmt.Sprintf(
-				"cloud_provider is \"AWS\", which requires: %s. These are only required for AWS — onboarding is AWS-only, so an AZURE or GCP resource (which can only enter Terraform via terraform import) doesn't need them.",
+				"cloud_provider is \"AWS\" (the default), which requires: %s. These are only required for AWS; an AZURE or GCP resource (which can only enter Terraform via terraform import) doesn't need them.",
 				strings.Join(missing, ", "),
 			),
 		)
@@ -353,9 +358,9 @@ func (r *tenantResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 
 func (r *tenantResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	// Expected form: "<cloud_provider>/<cloud_provider_account_id>", e.g.
-	// "AWS/123456789012" or "AZURE/<subscription-id>" or "GCP/<project-id>".
-	// This is also the ONLY way an AZURE/GCP tenant enters Terraform at all,
-	// since onboarding (Create) is AWS-only.
+	// "AWS/123456789012", "AZURE/<subscription-id>" or "GCP/<project-id>".
+	// Import is the only way an AZURE/GCP tenant enters Terraform, since
+	// onboarding is AWS-only.
 	parts := strings.SplitN(req.ID, "/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		resp.Diagnostics.AddError(
@@ -365,6 +370,13 @@ func (r *tenantResource) ImportState(ctx context.Context, req resource.ImportSta
 		return
 	}
 	cloudProvider, accountID := parts[0], parts[1]
+	if cloudProvider != "AWS" && cloudProvider != "AZURE" && cloudProvider != "GCP" {
+		resp.Diagnostics.AddError(
+			"Unsupported cloud provider in import ID",
+			fmt.Sprintf("Expected AWS, AZURE or GCP; got %q in import ID %q.", cloudProvider, req.ID),
+		)
+		return
+	}
 
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("cloud_entity_information").AtName("cloud_provider"), cloudProvider)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("cloud_entity_information").AtName("cloud_provider_account_id"), accountID)...)
@@ -396,7 +408,7 @@ func (r *tenantResource) Create(ctx context.Context, req resource.CreateRequest,
 		resp.Diagnostics.AddError(
 			"Onboarding is AWS-only for now",
 			fmt.Sprintf(
-				"Cannot create a new lucidity_tenant for cloud_provider %q: Lucidity's Azure/GCP onboarding API isn't complete yet and returns 400 INVALID_REQUEST — support is pending a future Lucidity release. "+
+				"Cannot create a new lucidity_tenant for cloud_provider %q: Lucidity's tenant onboarding supports AWS only for now. "+
 					"If cloud account %s already exists as a tenant on Lucidity some other way, use `terraform import lucidity_tenant.<name> %s/%s` instead of creating it fresh.",
 				cloudProvider, accountID, cloudProvider, accountID,
 			),
@@ -439,7 +451,7 @@ func (r *tenantResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 
 	if _, err := r.client.OnboardTenant(ctx, onboardReq); err != nil {
-		if !client.IsOutcomeUnknown(ctx, err) {
+		if isPermissionCheckFailure(err) || !client.IsOutcomeUnknown(ctx, err) {
 			handleOnboardError(&resp.Diagnostics, err, accountID)
 			return
 		}
@@ -629,14 +641,11 @@ func (r *tenantResource) Read(ctx context.Context, req resource.ReadRequest, res
 	cloudProvider := state.CloudEntityInformation.CloudProvider.ValueString()
 	accountID := state.CloudEntityInformation.CloudProviderAccountID.ValueString()
 
-	// No GET-by-ID exists — list and match.
-	tenants, err := r.client.ListTenants(ctx)
+	found, ok, err := r.readTenant(ctx, state.TenantID.ValueString(), cloudProvider, accountID)
 	if err != nil {
-		resp.Diagnostics.AddError("Unable to list Lucidity tenants", err.Error())
+		resp.Diagnostics.AddError("Unable to read Lucidity tenant", err.Error())
 		return
 	}
-
-	found, ok := client.FindTenant(tenants, cloudProvider, accountID)
 	if !ok {
 		resp.Diagnostics.AddWarning(
 			"Lucidity tenant no longer found",
@@ -660,6 +669,30 @@ func (r *tenantResource) Read(ctx context.Context, req resource.ReadRequest, res
 			),
 		)
 	}
+}
+
+// readTenant fetches the tenant by tenantId (GET /v1/tenants/{tenantId}) when
+// state has one, and lists and matches on cloud provider + account ID when
+// it doesn't (right after import) or when the get answers 404. A 404 can
+// also mean the route doesn't exist, and found=false removes the tenant
+// from state, so only the list may conclude it's gone.
+func (r *tenantResource) readTenant(ctx context.Context, tenantID, cloudProvider, accountID string) (client.TenantListItem, bool, error) {
+	if tenantID != "" {
+		item, err := r.client.GetTenant(ctx, tenantID)
+		if err == nil {
+			return *item, true, nil
+		}
+		var apiErr *client.APIError
+		if !errors.As(err, &apiErr) || (apiErr.HTTPStatus != http.StatusNotFound && apiErr.HTTPStatus != http.StatusMethodNotAllowed) {
+			return client.TenantListItem{}, false, err
+		}
+	}
+	tenants, err := r.client.ListTenants(ctx)
+	if err != nil {
+		return client.TenantListItem{}, false, err
+	}
+	item, ok := client.FindTenant(tenants, cloudProvider, accountID)
+	return item, ok, nil
 }
 
 func (r *tenantResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -910,15 +943,42 @@ func addExistingTenantError(diags *diag.Diagnostics, existing client.TenantListI
 	)
 }
 
+// isPermissionCheckFailure reports Lucidity's 500 "Tenant PermissionCheck
+// Failed". Unlike other 5xx it is a definite outcome: live, the check runs
+// before the tenant is created. The API doc promises a 400 naming the
+// missing permissions instead.
+func isPermissionCheckFailure(err error) bool {
+	var apiErr *client.APIError
+	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.Message), "permissioncheck failed")
+}
+
 func handleOnboardError(diags *diag.Diagnostics, err error, accountID string) {
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) {
+		if isPermissionCheckFailure(err) {
+			diags.AddError(
+				"Lucidity's check of the IAM role failed",
+				fmt.Sprintf(
+					"Lucidity could not use the IAM role for cloud account %s and did not say why (requestId=%s): %s. No tenant was created.\n\n"+
+						"Check that:\n"+
+						"  1. aws_iam_role_name is an existing role in that account (the name only, not the ARN).\n"+
+						"  2. The role's trust policy allows Lucidity's AWS account, and its sts:ExternalId matches aws_iam_external_id.\n"+
+						"  3. aws_iam_policy_name is the policy on that role, and it grants all the permissions Lucidity needs. If you deliberately use a custom permission set, set skip_cloud_permission_check = true.\n"+
+						"  4. Recent IAM changes have had a minute or two to take effect.\n\n"+
+						"Then run `terraform apply` again.",
+					accountID, apiErr.RequestID, apiErr.Message,
+				),
+			)
+			return
+		}
 		switch apiErr.Code {
 		case "CONFLICT":
 			// Defense-in-depth backstop for the race window between the
 			// pre-check above and this call — same two variants, now coming
 			// straight from the API instead of our own list-and-match.
-			if strings.Contains(strings.ToLower(apiErr.Message), "inactive") {
+			// Legacy: "...deboarded (INACTIVE) tenant exists..."; revamped:
+			// "An already deboarded tenant exists...".
+			if msg := strings.ToLower(apiErr.Message); strings.Contains(msg, "inactive") || strings.Contains(msg, "deboarded") {
 				diags.AddError(
 					"Cloud account was previously deboarded",
 					fmt.Sprintf(
@@ -932,11 +992,28 @@ func handleOnboardError(diags *diag.Diagnostics, err error, accountID string) {
 			diags.AddError(
 				"Tenant already exists",
 				fmt.Sprintf(
-					"A tenant already exists for cloud account %s (requestId=%s). Either it was onboarded earlier (a previous apply that failed or timed out after the tenant was created, or outside Terraform) — run `terraform import lucidity_tenant.<name> AWS/%s` then `terraform apply` — or two resources in your configuration target the same account (e.g. a for_each key collision).",
+					"Lucidity already has a tenant for cloud account %s (requestId=%s), but it was not among this Lucidity account's tenants just before this call. Possible causes:\n"+
+						"  1. It is linked to another Lucidity account. Terraform can't import or change it from here: ask an admin of that account, or Lucidity support (support@lucidity.cloud).\n"+
+						"  2. Two resources in your configuration target the same account (e.g. a for_each key collision): remove the duplicate.\n"+
+						"  3. It was onboarded moments ago: run `terraform import lucidity_tenant.<name> AWS/%s`, then `terraform apply`.",
 					accountID, apiErr.RequestID, accountID,
 				),
 			)
 			return
+		case "INVALID_REQUEST":
+			// Revamped onboard: the IAM role lacks permissions Lucidity needs
+			// (only checked when skip_cloud_permission_check is false).
+			if strings.Contains(strings.ToLower(apiErr.Message), "missing cloud permissions") {
+				diags.AddError(
+					"IAM role is missing permissions Lucidity needs",
+					fmt.Sprintf(
+						"Lucidity checked the IAM role for cloud account %s and found permissions missing (requestId=%s): %s. "+
+							"Add them to the policy named in aws_iam_policy_name and re-apply. If you deliberately use a custom permission set, set skip_cloud_permission_check = true.",
+						accountID, apiErr.RequestID, apiErr.Message,
+					),
+				)
+				return
+			}
 		case "UNAUTHORIZED":
 			if strings.Contains(strings.ToLower(apiErr.Message), "cloud account could not be validated") {
 				diags.AddError(
@@ -969,7 +1046,7 @@ func handleOnboardError(diags *diag.Diagnostics, err error, accountID string) {
 // say which one applies (and a plain bad-token 401 looks identical), so the
 // user gets the full list to work through instead of a guess.
 const unauthorizedChecklist = "Possible causes — please check each:\n" +
-	"  1. The refresh token is expired, revoked or belongs to a different Lucidity account (default lifetime 30 days; regenerate it in the dashboard). If other Lucidity calls in this run succeeded, this is unlikely.\n" +
+	"  1. The provider's credentials (refresh token or service account client credentials) are expired, revoked or belong to a different Lucidity account, or a service account's roles don't allow this call. If other Lucidity calls in this run succeeded, a bad credential is unlikely.\n" +
 	"  2. The IAM role named in aws_iam_role_name does not exist in the target account, or the name is misspelled (give the name only, not the ARN).\n" +
 	"  3. The role's trust policy does not allow Lucidity's principal to assume it.\n" +
 	"  4. The trust policy's sts:ExternalId condition does not match aws_iam_external_id. When rotating the external ID, update the trust policy FIRST, then apply the new value here.\n" +
@@ -1015,6 +1092,19 @@ func handleUpdateError(diags *diag.Diagnostics, err error, accountID string, val
 			diags.AddError(
 				"Lucidity tenant is not ACTIVE",
 				fmt.Sprintf("The tenant for cloud account %s is not ACTIVE and cannot be updated (requestId=%s): %s", accountID, apiErr.RequestID, apiErr.Message),
+			)
+			return
+		}
+		// Live, a wrong external ID comes back as a bare 500.
+		if validatesCloudAccount && apiErr.HTTPStatus >= 500 {
+			diags.AddError(
+				"Lucidity API error updating tenant",
+				fmt.Sprintf(
+					"%s\n\nLucidity checks the IAM role when the role, policy or external ID changes, and answers this way when it can't use the role. "+
+						"Check that the role exists in cloud account %s, that its trust policy's sts:ExternalId matches aws_iam_external_id, and that aws_iam_policy_name is the policy on it. "+
+						"When rotating the external ID, update the trust policy first. AWS can take a minute to apply an IAM change: if you just made one, run `terraform apply` again.",
+					apiErr.Error(), accountID,
+				),
 			)
 			return
 		}
