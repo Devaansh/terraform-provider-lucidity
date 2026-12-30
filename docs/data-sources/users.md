@@ -3,12 +3,12 @@
 page_title: "lucidity_users Data Source - lucidity"
 subcategory: ""
 description: |-
-  Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed.
+  Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs a user's refresh token: Lucidity refuses service accounts.
 ---
 
 # lucidity_users (Data Source)
 
-Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed.
+Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs a user's refresh token: Lucidity refuses service accounts.
 
 ## Example Usage
 
@@ -48,7 +48,7 @@ output "admin_emails" {
 Read-Only:
 
 - `email` (String) Email address.
-- `is_account_admin` (Boolean) Account admins hold every permission on every cloud account, so their `role_assignments` is empty.
+- `is_account_admin` (Boolean) Account admins hold every permission on every cloud account, whatever their `role_assignments` show.
 - `name` (String) Full name.
 - `role_assignments` (Attributes List) Roles held, per cloud account. (see [below for nested schema](#nestedatt--users--role_assignments))
 - `status` (String) `ACTIVE`, or `INACTIVE` for a deactivated user.

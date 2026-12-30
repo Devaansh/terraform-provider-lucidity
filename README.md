@@ -678,6 +678,7 @@ and [user-lifecycle-api.html](docs/api/revamp/user-management/user-lifecycle-api
 | Roles per cloud account | A list | One `role` per cloud account, as in the dashboard |
 | Invite without a `name` | Not mentioned | Rejected at plan: the API refuses it with "name must not be blank" (checked live) |
 | User without roles | Allowed | Rejected at plan, as in the dashboard |
+| Listing users and roles | Open to any authenticated caller | A service account gets a 403, with or without `tenant_id` (checked live): use a user's refresh token |
 | Status values | `ACTIVE`; removed users as `DISABLED` in one place, `INACTIVE` in another | `ACTIVE` and `INACTIVE`, the only filter values the API accepts (checked live) |
 | Invite after a 5xx or a lost response | Send the same request again | Not sent again. If the user exists it's adopted with a warning; otherwise the error says the outcome is uncertain, and the next apply sorts it out |
 | Paging | `totalPage` and `totalCount` | Reads until a page isn't full; fewer users than `totalCount` is an error |

@@ -71,7 +71,7 @@ func (d *usersDataSource) Configure(_ context.Context, req datasource.ConfigureR
 
 func (d *usersDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed.",
+		Description: "Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs a user's refresh token: Lucidity refuses service accounts.",
 		Attributes: map[string]schema.Attribute{
 			"tenant_id": tenantIDDataSourceAttribute(),
 			"email":     schema.StringAttribute{Optional: true, Description: "Only users whose email contains this text (case-insensitive)."},
@@ -90,7 +90,7 @@ func (d *usersDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, 
 						"email":            schema.StringAttribute{Computed: true, Description: "Email address."},
 						"name":             schema.StringAttribute{Computed: true, Description: "Full name."},
 						"status":           schema.StringAttribute{Computed: true, Description: "`ACTIVE`, or `INACTIVE` for a deactivated user."},
-						"is_account_admin": schema.BoolAttribute{Computed: true, Description: "Account admins hold every permission on every cloud account, so their `role_assignments` is empty."},
+						"is_account_admin": schema.BoolAttribute{Computed: true, Description: "Account admins hold every permission on every cloud account, whatever their `role_assignments` show."},
 						"role_assignments": schema.ListNestedAttribute{
 							Computed:    true,
 							Description: "Roles held, per cloud account.",

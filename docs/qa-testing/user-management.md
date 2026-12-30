@@ -31,17 +31,22 @@ before it can run, noted in Notes).
 → credentials (U3) → the authentication cases that use them → deletes last
 (U4.14, U2.11, U3.6).
 
+**Recheck of service accounts, 2026-12-30** (local build of `f6d03e4`): a
+service account and credential created on the released `v0.2.0-t1` planned "No
+changes" on the new build. Changing roles, renaming, importing and deleting
+them, and reusing a deleted name, behaved as recorded below for t1.
+
 ## U1. Users and roles data sources
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| U1.1 | `lucidity_users` with no filters | Every current user, deactivated ones as `INACTIVE`; names, emails, `is_account_admin` and role assignments match the dashboard | Not run | | |
-| U1.2 | Filter by `status = "ACTIVE"`, by part of an `email` (mixed case), and by `role` | Only matching users; the email filter ignores case | Not run | | |
-| U1.3 | `status = "DISABLED"`, then `status = "active"` | Fails at plan, listing `ACTIVE` and `INACTIVE` | Not run | | |
-| U1.4 | A filter that matches nobody | Empty list, no error | Not run | | |
-| U1.5 | More than 100 users (if the account has them) | All of them returned | Not run | | Skip if the account is small |
-| U1.6 | `lucidity_roles` | Viewer and Editor, with their permissions and `new_user_default`, matching the dashboard | Not run | | |
-| U1.7 | U1.1 and U1.6 as a service account, with and without `tenant_id` | Same results as the admin, or a readable 403; record which | Not run | | |
+| U1.1 | `lucidity_users` with no filters | Every current user, deactivated ones as `INACTIVE`; names, emails, `is_account_admin` and role assignments match the dashboard | Pass | 2026-12-30 | Live: matches the API's answer; not compared with the dashboard |
+| U1.2 | Filter by `status = "ACTIVE"`, by part of an `email` (mixed case), and by `role` | Only matching users; the email filter ignores case | Pass | 2026-12-30 | Live |
+| U1.3 | `status = "DISABLED"`, then `status = "active"` | Fails at plan, listing `ACTIVE` and `INACTIVE` | Pass | 2026-12-30 | Live |
+| U1.4 | A filter that matches nobody | Empty list, no error | Pass | 2026-12-30 | Live |
+| U1.5 | More than 100 users (if the account has them) | All of them returned | Not run | | Account too small |
+| U1.6 | `lucidity_roles` | Viewer and Editor, with their permissions and `new_user_default`, matching the dashboard | Pass | 2026-12-30 | Live: Viewer (the default) and Editor; not compared with the dashboard |
+| U1.7 | U1.1 and U1.6 as a service account, with and without `tenant_id` | Same results as the admin, or a readable 403; record which | Pass | 2026-12-30 | Live: a readable 403 for both lists, as Viewer and as Editor, with and without `tenant_id`. The API docs say both are open to any authenticated caller: a question for engineering |
 
 ## U2. Service account
 
@@ -58,7 +63,7 @@ before it can run, noted in Notes).
 | U2.9 | Change roles in the dashboard, then `plan` | Plan shows them changing back, in place | Pass | 2026-12-29 | Live, roles changed through the API: shown as drift, in place |
 | U2.10 | Create as a non-admin user, and as a service account | Readable 403 that says only account admins can manage service accounts | Partial | 2026-12-29 | Live as a service account: readable 403. Non-admin user not run |
 | U2.11 | Destroy a service account | Deleted in Lucidity; its credentials stop working; creating the same name again fails | Pass | 2026-12-29 | Live. Reusing the name gets a 409 "already exists"; after a fix, the error says deleted names can't be reused |
-| U2.12 | Import by ID | Next plan clean (or shows only `description` if it differs) | Pass | 2026-12-29 | Live |
+| U2.12 | Import by ID | Next plan clean (or shows only `description` if it differs) | Pass | 2026-12-30 | Live; repeated 2026-12-30 |
 | U2.13 | `lucidity_service_accounts` | Lists every service account, matching the dashboard | Pass | 2026-12-29 | Live; not compared with the dashboard |
 
 ## U3. Service account credential
@@ -76,20 +81,20 @@ before it can run, noted in Notes).
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| U4.1 | Invite with Viewer on account A | Created; invitation email arrives; dashboard shows Viewer on A only; `id` is a UUID | Not run | | |
-| U4.2 | `plan` right after U4.1 | "No changes" | Not run | | |
-| U4.3 | Invite with `role = "viewer"` (lower case) and no `name` | Created as Viewer; `name` is whatever Lucidity records; next plan clean | Not run | | |
-| U4.4 | Change A from Viewer to Editor; then add Viewer on account B; then remove B | In place each time; dashboard matches; next plan clean | Not run | | Record whether Editor comes back alone or together with Viewer |
-| U4.5 | A user without access: no `role_assignments`, then an empty list; the same account listed twice; roles on an account admin | Each fails at plan with a clear message; nothing is sent | Not run | | |
-| U4.6 | A role name that doesn't exist, then an account ID that isn't in Lucidity | Readable error from Lucidity; no user created; correcting it and applying works | Not run | | |
-| U4.7 | In the dashboard: change the role on A, then remove all access; `plan` after each | The plan shows it, in place; apply restores the configuration | Not run | | |
-| U4.8 | A user built with the loop over `lucidity_tenants` (every ACTIVE account); onboard or deboard an account, then `plan` | The account is added or removed in place | Not run | | |
-| U4.9 | Change `name` in the configuration, then in the dashboard if it allows that | Plan warns with Lucidity's name and shows no change; other changes still apply | Not run | | |
-| U4.10 | `is_account_admin = true` on an existing user; then back to `false`; then make another user an admin in the dashboard | First: in place, dashboard shows admin, next plan clean. Second and third: fail at plan, saying how to go on | Not run | | Can't be undone: use throwaway users |
-| U4.11 | Invite an email that is already a user (different case) | "User already exists" with the import command; no invitation sent | Not run | | |
-| U4.12 | Deactivate a user in the dashboard, then `plan`; then change its role | First: a warning, no change planned. Second: fails at plan, "deactivated" | Not run | | Record whether Lucidity still returns the user's roles |
-| U4.13 | Change `email` | Plan warns that the old user will be permanently deleted; one apply deletes it and invites the new email | Not run | | Irreversible for the old email |
-| U4.14 | Remove a user's block, then `terraform destroy` for the rest | Plan warns for each user; deactivated, then deleted; gone from the dashboard and `lucidity_users` | Not run | | Irreversible for those emails |
-| U4.15 | Invite a deleted user's email again | "Email can't be invited" error | Not run | | Needs U4.14 first |
-| U4.16 | As a non-admin user, and as a service account: invite; as an admin: change your own user | Readable 403s explaining that another account admin's token is needed | Not run | | |
-| U4.17 | Import by user ID, and by email | Both work; next plan clean | Not run | | |
+| U4.1 | Invite with Viewer on account A | Created; invitation email arrives; dashboard shows Viewer on A only; `id` is a UUID | Partial | 2026-12-30 | Live: created, Viewer on A. Invitation email and dashboard not checked |
+| U4.2 | `plan` right after U4.1 | "No changes" | Pass | 2026-12-30 | Live |
+| U4.3 | Invite with `role = "viewer"` (lower case); then without a `name` | Created as Viewer, next plan clean. No name: fails at plan | Pass | 2026-12-30 | Live. Without a `name` Lucidity refused the invite at apply; `name` is now required, and a missing or blank one fails at plan |
+| U4.4 | Change A from Viewer to Editor; then add Viewer on account B; then remove B | In place each time; dashboard matches; next plan clean | Partial | 2026-12-30 | Live: Viewer to Editor and back, in place, plans clean. Editor comes back alone. Account B not available |
+| U4.5 | A user without access: no `role_assignments`, then an empty list; the same account listed twice; roles on an account admin | Each fails at plan with a clear message; nothing is sent | Pass | 2026-12-30 | Live |
+| U4.6 | A role name that doesn't exist, then an account ID that isn't in Lucidity | Readable error from Lucidity; no user created; correcting it and applying works | Pass | 2026-12-30 | Live |
+| U4.7 | In the dashboard: change the role on A, then remove all access; `plan` after each | The plan shows it, in place; apply restores the configuration | Partial | 2026-12-30 | Live, role changed through the API: shown and restored, in place. Removing all access needs the dashboard: the API answers 200 to an empty list but changes nothing |
+| U4.8 | A user built with the loop over `lucidity_tenants` (every ACTIVE account); onboard or deboard an account, then `plan` | The account is added or removed in place | Partial | 2026-12-30 | Live with one account: created, plan clean. Adding or removing an account not run |
+| U4.9 | Change `name` in the configuration, then in the dashboard if it allows that | Plan warns with Lucidity's name and shows no change; other changes still apply | Pass | 2026-12-30 | Live, changed in the configuration: warning, no change planned, and a role change still applies |
+| U4.10 | `is_account_admin = true` on an existing user; then back to `false`; then make another user an admin in the dashboard | First: in place, dashboard shows admin, next plan clean. Second and third: fail at plan, saying how to go on | Pass | 2026-12-30 | Live; the third user was made an admin through the API. Lucidity keeps returning an admin's earlier roles; handled |
+| U4.11 | Invite an email that is already a user (different case) | "User already exists" with the import command; no invitation sent | Pass | 2026-12-30 | Live |
+| U4.12 | Deactivate a user in the dashboard, then `plan`; then change its role | First: a warning, no change planned. Second: fails at plan, "deactivated" | Pass | 2026-12-30 | Live, deactivated through the API. Roles are still returned. Inviting that email again: "Email belongs to a deactivated user" |
+| U4.13 | Change `email` | Plan warns that the old user will be permanently deleted; one apply deletes it and invites the new email | Pass | 2026-12-30 | Live |
+| U4.14 | Remove a user's block, then `terraform destroy` for the rest | Plan warns for each user; deactivated, then deleted; gone from the dashboard and `lucidity_users` | Pass | 2026-12-30 | Live, by removing blocks, also for a deactivated user |
+| U4.15 | Invite a deleted user's email again | "Email can't be invited" error | Pass | 2026-12-30 | Live |
+| U4.16 | As a non-admin user, and as a service account: invite; as an admin: change your own user | Readable 403s explaining that another account admin's token is needed | Partial | 2026-12-30 | Live as a service account: readable 403. Non-admin user and changing your own user not run |
+| U4.17 | Import by user ID, and by email | Both work; next plan clean | Pass | 2026-12-30 | Live, both |
