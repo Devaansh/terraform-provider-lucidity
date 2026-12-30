@@ -274,6 +274,7 @@ func (p *LucidityProvider) Resources(_ context.Context) []func() resource.Resour
 		newTenantResource,
 		newServiceAccountResource,
 		newServiceAccountCredentialResource,
+		newUserResource,
 	}
 }
 

@@ -75,6 +75,42 @@ resource "lucidity_service_account" "ci" {
 	}
 }
 
+func TestHarness_UserApplyPlanImport(t *testing.T) {
+	c, m := newMockUserServer(t)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: mockFactories(t, c),
+		Steps: []resource.TestStep{
+			{
+				Config: mockProviderConfig + `
+resource "lucidity_user" "jane" {
+  email = "jane@acme.com"
+  name  = "Jane Doe"
+  role_assignments = [
+    { cloud_provider_account_id = "111111111111", role = "Viewer" },
+    { cloud_provider_account_id = "222222222222", role = "Editor" },
+  ]
+}
+`,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttrSet("lucidity_user.jane", "id"),
+					resource.TestCheckResourceAttr("lucidity_user.jane", "status", "ACTIVE"),
+				),
+			},
+			{
+				ResourceName:      "lucidity_user.jane",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+		},
+	})
+	if len(m.users) != 0 {
+		t.Fatalf("destroy left %d users on the mock", len(m.users))
+	}
+}
+
 // A failure after the service account exists must not taint it: Terraform
 // would delete and recreate it, and a deleted name can never be reused. The
 // next apply finishes the setup in place instead.

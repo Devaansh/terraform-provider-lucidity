@@ -357,7 +357,7 @@ func TestProvider_RegisteredTypes(t *testing.T) {
 	}
 	sort.Strings(res)
 	sort.Strings(ds)
-	wantRes := []string{"lucidity_service_account", "lucidity_service_account_credential", "lucidity_tenant"}
+	wantRes := []string{"lucidity_service_account", "lucidity_service_account_credential", "lucidity_tenant", "lucidity_user"}
 	wantDS := []string{"lucidity_roles", "lucidity_service_accounts", "lucidity_tenants", "lucidity_users"}
 	if !slices.Equal(res, wantRes) || !slices.Equal(ds, wantDS) {
 		t.Fatalf("resources = %v, data sources = %v; want %v and %v", res, ds, wantRes, wantDS)
