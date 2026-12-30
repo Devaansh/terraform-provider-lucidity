@@ -33,11 +33,22 @@ lists what differs and when you need to act.
   (secret stored in state, marked sensitive). Expired or revoked
   credentials are removed on refresh and recreated on the next apply.
 - `lucidity_service_accounts` data source.
+- `lucidity_user` resource (invite, update, delete, import by ID or email):
+  one role per cloud account (`role_assignments`), or `is_account_admin`, on
+  the User Management API (`/v1/users`). Needs an account admin's refresh
+  token. Deleting a user is permanent, so the plan warns about it. If the
+  answer to an invite is lost, the user is adopted, never invited twice or
+  recreated.
+- `lucidity_users` (filters: `email`, `role`, `status`) and `lucidity_roles`
+  data sources.
 - `tenant_id` (optional) on the `lucidity_tenants` and
   `lucidity_service_accounts` data sources: the Lucidity tenant the calls
   act on, sent as the `X-tenant` header. Needed when authenticating as a
   service account; unset, no header is sent (no change for existing
   configurations).
+- 429 responses are retried after `Retry-After` (at most 60 seconds) or the
+  usual backoff. Calls that create something are never repeated.
+- Requests carry a `User-Agent` with the provider and Terraform versions.
 
 ### Changed
 
@@ -75,6 +86,12 @@ lists what differs and when you need to act.
 
 ### Fixed
 
+- Provider credentials or a `lucidity_dashboard_url` that aren't known until
+  apply are now an error. They used to be ignored, and the plan silently ran
+  with the `LUCIDITY_*` environment variables instead, possibly against
+  another account.
+- A 2xx response that says `success: false` is reported as an error, with
+  its code, message and requestId, instead of being taken as a success.
 - `lucidity_tenant`: `aws_iam_external_id` accepts any external ID AWS
   allows, including the `lucidity-<uuid>` values the Lucidity dashboard
   generates. v0.1.x accepted only a plain UUID, so a tenant set up with the

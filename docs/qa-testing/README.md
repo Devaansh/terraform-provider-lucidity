@@ -18,7 +18,7 @@ notes; the log here just tracks whether/when/how each case was run.
 |---|---|---|
 | Authentication management | Shipped (Phase 1); revamped in v0.2.0 | [authentication-management.md](authentication-management.md) |
 | Account management | Shipped (Phase 2); revamped in v0.2.0 | [account-management.md](account-management.md) |
-| User management | Service accounts shipped in v0.2.0 | [user-management.md](user-management.md) |
+| User management | Shipped in v0.2.0 (service accounts from `-t1`, users from `-t2`) | [user-management.md](user-management.md) |
 | Permission validation (cloud IAM vs. Lucidity requirements) | Not yet implemented | — |
 | Agent install and status validation | Not yet implemented | — |
 | Buffer policy management | Not yet implemented | — |
