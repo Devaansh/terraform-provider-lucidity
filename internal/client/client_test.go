@@ -434,3 +434,91 @@ func TestFailureIn2xx(t *testing.T) {
 		}
 	}
 }
+
+// 429 is retried for calls that are safe to repeat, never for a POST: the
+// caller must decide whether an invite, onboard or credential is sent again.
+func TestClient_429RetriedExceptPOST(t *testing.T) {
+	for method, wantCalls := range map[string]int32{
+		http.MethodGet: 3, http.MethodPut: 3, http.MethodPatch: 3, http.MethodDelete: 3, http.MethodPost: 1,
+	} {
+		t.Run(method, func(t *testing.T) {
+			var refreshCalls, calls int32
+			srv := newMockServer(t, &refreshCalls, func(w http.ResponseWriter, r *http.Request) {
+				if atomic.AddInt32(&calls, 1) < 3 {
+					writeEnvelope(w, http.StatusTooManyRequests, false, nil, &envelopeError{Code: "RATE_LIMITED", Message: "slow down"}, "r")
+					return
+				}
+				writeEnvelope(w, http.StatusOK, true, map[string]any{"foo": "bar"}, nil, "r")
+			})
+			defer srv.Close()
+			c := NewClient(srv.URL, Credentials{RefreshToken: "x"}, WithHTTPClient(srv.Client()), withRetryBaseDelay(time.Millisecond))
+			err := c.Do(context.Background(), method, protectedPath, nil, nil)
+			var apiErr *APIError
+			if method == http.MethodPost && (!errors.As(err, &apiErr) || apiErr.HTTPStatus != http.StatusTooManyRequests) {
+				t.Fatalf("got %v, want the 429", err)
+			}
+			if method != http.MethodPost && err != nil {
+				t.Fatalf("Do: %v", err)
+			}
+			if got := atomic.LoadInt32(&calls); got != wantCalls {
+				t.Fatalf("got %d calls, want %d", got, wantCalls)
+			}
+		})
+	}
+}
+
+func TestClient_429GivesUpWithTheAPIError(t *testing.T) {
+	var refreshCalls, calls int32
+	srv := newMockServer(t, &refreshCalls, func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		writeEnvelope(w, http.StatusTooManyRequests, false, nil, &envelopeError{Code: "RATE_LIMITED", Message: "slow down"}, "req-7")
+	})
+	defer srv.Close()
+	c := NewClient(srv.URL, Credentials{RefreshToken: "x"}, WithHTTPClient(srv.Client()), withRetryBaseDelay(time.Millisecond))
+	err := c.Do(context.Background(), http.MethodGet, protectedPath, nil, nil)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.RequestID != "req-7" || atomic.LoadInt32(&calls) != maxRetryAttempts {
+		t.Fatalf("got %v after %d calls", err, calls)
+	}
+}
+
+// The wait a 429 asks for stops at once when Terraform is interrupted.
+func TestClient_429WaitRespectsCancellation(t *testing.T) {
+	var refreshCalls int32
+	srv := newMockServer(t, &refreshCalls, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	defer srv.Close()
+	c := NewClient(srv.URL, Credentials{RefreshToken: "x"}, WithHTTPClient(srv.Client()))
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := c.Do(ctx, http.MethodGet, protectedPath, nil, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("waited out Retry-After despite the cancelled context")
+	}
+}
+
+func TestRetryAfterDelay(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	const fallback = 7 * time.Second
+	for header, want := range map[string]time.Duration{
+		"":                              fallback,
+		"soon":                          fallback,
+		"-5":                            fallback,
+		"0":                             fallback,
+		"5":                             5 * time.Second,
+		"3600":                          maxRetryAfter,
+		"99999999999999":                maxRetryAfter,
+		"Wed, 30 Dec 2026 12:00:20 GMT": 20 * time.Second,
+		"Wed, 30 Dec 2026 13:00:00 GMT": maxRetryAfter,
+		"Wed, 30 Dec 2026 11:00:00 GMT": fallback,
+	} {
+		if got := retryAfterDelay(header, now, fallback); got != want {
+			t.Errorf("Retry-After %q: got %s, want %s", header, got, want)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,6 +24,9 @@ const (
 	defaultMaxParallelRequests = 10
 	maxRetryAttempts           = 4 // 1 initial + 3 retries
 	defaultRetryBaseDelay      = 500 * time.Millisecond
+
+	// maxRetryAfter caps how long a 429's Retry-After can hold up one call.
+	maxRetryAfter = 60 * time.Second
 )
 
 // envelope is the generic {success,data,error,requestId} response shape used
@@ -168,8 +172,9 @@ func truncate(s string, n int) string {
 }
 
 // Client is the Lucidity API HTTP client: it attaches auth headers, retries
-// 5xx responses with backoff, retries exactly once on a 401 after forcing a
-// token refresh, bounds concurrency, and never logs secret material.
+// 5xx and (except on a POST) 429 responses with backoff, retries exactly
+// once on a 401 after forcing a token refresh, bounds concurrency, and never
+// logs secret material.
 type Client struct {
 	httpClient *http.Client
 	baseURL    string
@@ -323,7 +328,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 			return err
 		}
 
-		status, respBody, err := c.doOnce(ctx, method, path, bodyBytes, token)
+		status, header, respBody, err := c.doOnce(ctx, method, path, bodyBytes, token)
 		if err != nil {
 			return err
 		}
@@ -363,8 +368,17 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 				return ctx.Err()
 			}
 			continue
+		case status == http.StatusTooManyRequests && method != http.MethodPost && attempt < maxRetryAttempts-1:
+			// Every POST in this API creates something, so a 429 on one is
+			// returned to the caller instead of sent again.
+			select {
+			case <-time.After(retryAfterDelay(header.Get("Retry-After"), time.Now(), c.backoff(attempt))):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
 		case status >= 400:
-			return parseErrorBody(status, respBody) // never auto-retry 4xx
+			return parseErrorBody(status, respBody) // never auto-retry any other 4xx
 		default:
 			if err := failureIn2xx(status, respBody); err != nil {
 				return err
@@ -385,6 +399,22 @@ func backoffDelay(base time.Duration, attempt int) time.Duration {
 	return base * time.Duration(math.Pow(2, float64(attempt)))
 }
 
+// retryAfterDelay reads a Retry-After header, either seconds or an HTTP
+// date, capped at maxRetryAfter. Missing, malformed and past values give the
+// fallback.
+func retryAfterDelay(header string, now time.Time, fallback time.Duration) time.Duration {
+	var d time.Duration
+	if secs, err := strconv.ParseInt(strings.TrimSpace(header), 10, 64); err == nil {
+		d = time.Duration(min(secs, int64(maxRetryAfter/time.Second))) * time.Second
+	} else if at, err := http.ParseTime(header); err == nil {
+		d = at.Sub(now)
+	}
+	if d <= 0 {
+		return fallback
+	}
+	return min(d, maxRetryAfter)
+}
+
 // authorizationFor returns the Authorization value each API documents: the
 // raw access token on the Public Tenant API (/external/...), which warns
 // against a Bearer prefix, and a Bearer token everywhere else.
@@ -395,7 +425,7 @@ func authorizationFor(path, accessToken string) string {
 	return "Bearer " + accessToken
 }
 
-func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []byte, accessToken string) (int, []byte, error) {
+func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []byte, accessToken string) (int, http.Header, []byte, error) {
 	var bodyReader io.Reader
 	if bodyBytes != nil {
 		bodyReader = bytes.NewReader(bodyBytes)
@@ -403,7 +433,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []by
 
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("lucidity: building request: %w", err)
+		return 0, nil, nil, fmt.Errorf("lucidity: building request: %w", err)
 	}
 	req.Header.Set(headerAuthType, authTypeValue)
 	req.Header.Set("Authorization", authorizationFor(path, accessToken))
@@ -414,13 +444,13 @@ func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []by
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, &TransportError{Err: fmt.Errorf("lucidity: request failed: %w", err)}
+		return 0, nil, nil, &TransportError{Err: fmt.Errorf("lucidity: request failed: %w", err)}
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, nil, &TransportError{Err: fmt.Errorf("lucidity: reading response: %w", err)}
+		return 0, nil, nil, &TransportError{Err: fmt.Errorf("lucidity: reading response: %w", err)}
 	}
 
 	c.logDebug(ctx, "lucidity api call", map[string]any{
@@ -430,7 +460,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []by
 		"requestId": bestEffortRequestID(respBody),
 	})
 
-	return resp.StatusCode, respBody, nil
+	return resp.StatusCode, resp.Header, respBody, nil
 }
 
 // decodeEnvelope decodes a success response into out. Most endpoints wrap
