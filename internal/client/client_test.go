@@ -522,3 +522,27 @@ func TestRetryAfterDelay(t *testing.T) {
 		}
 	}
 }
+
+// Every request, the token exchange included, carries the User-Agent.
+func TestClient_UserAgent(t *testing.T) {
+	got := map[string]string{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		got[r.URL.Path] = r.Header.Get("User-Agent")
+		if r.URL.Path == tokenEndpoint {
+			writeTokenResponse(w, "access-token-1")
+			return
+		}
+		writeEnvelope(w, http.StatusOK, true, map[string]any{}, nil, "r")
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	const ua = "terraform-provider-lucidity/1.2.3 Terraform/1.9.0"
+	c := NewClient(srv.URL, Credentials{RefreshToken: "x"}, WithHTTPClient(srv.Client()), WithUserAgent(ua))
+	if err := c.Do(context.Background(), http.MethodGet, protectedPath, nil, nil); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	if got[tokenEndpoint] != ua || got[protectedPath] != ua {
+		t.Fatalf("got %v, want %q on both calls", got, ua)
+	}
+}

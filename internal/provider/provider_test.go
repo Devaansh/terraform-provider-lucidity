@@ -362,3 +362,14 @@ func TestProvider_RegisteredTypes(t *testing.T) {
 		t.Fatalf("resources = %v, data sources = %v; want %v and %v", res, ds, wantRes, wantDS)
 	}
 }
+
+func TestUserAgent(t *testing.T) {
+	for _, tc := range []struct{ version, tf, want string }{
+		{"0.2.0", "1.9.0", "terraform-provider-lucidity/0.2.0 (+https://registry.terraform.io/providers/Devaansh/lucidity) Terraform/1.9.0"},
+		{"dev", "", "terraform-provider-lucidity/dev (+https://registry.terraform.io/providers/Devaansh/lucidity)"},
+	} {
+		if got := userAgent(tc.version, tc.tf); got != tc.want {
+			t.Errorf("userAgent(%q, %q) = %q, want %q", tc.version, tc.tf, got, tc.want)
+		}
+	}
+}

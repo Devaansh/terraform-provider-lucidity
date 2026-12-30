@@ -178,6 +178,7 @@ func truncate(s string, n int) string {
 type Client struct {
 	httpClient *http.Client
 	baseURL    string
+	userAgent  string
 	tokens     *TokenManager
 	sem        chan struct{}
 
@@ -231,6 +232,12 @@ func WithProactiveRefreshAge(d time.Duration) Option {
 	return func(c *Client) { c.proactiveRefreshAge = d }
 }
 
+// WithUserAgent sets the User-Agent sent on every request, so Lucidity can
+// tell the provider's calls and versions apart in its logs.
+func WithUserAgent(ua string) Option {
+	return func(c *Client) { c.userAgent = ua }
+}
+
 // withRetryBaseDelay overrides the exponential-backoff base delay (tests only).
 func withRetryBaseDelay(d time.Duration) Option {
 	return func(c *Client) { c.retryBaseDelay = d }
@@ -253,6 +260,7 @@ func NewClient(baseURL string, credentials Credentials, opts ...Option) *Client 
 	}
 	c.tokens = NewTokenManager(c.httpClient, baseURL, credentials, c.proactiveRefreshAge, c.retryBaseDelay)
 	c.tokens.DebugLog = c.logDebug
+	c.tokens.userAgent = c.userAgent
 	return c
 }
 
@@ -438,6 +446,9 @@ func (c *Client) doOnce(ctx context.Context, method, path string, bodyBytes []by
 	req.Header.Set(headerAuthType, authTypeValue)
 	req.Header.Set("Authorization", authorizationFor(path, accessToken))
 	req.Header.Set("Content-Type", "application/json")
+	if c.userAgent != "" {
+		req.Header.Set("User-Agent", c.userAgent)
+	}
 	if tenant := tenantFor(ctx); tenant != "" {
 		req.Header.Set(headerTenant, tenant)
 	}

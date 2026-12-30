@@ -223,6 +223,7 @@ func (p *LucidityProvider) Configure(ctx context.Context, req provider.Configure
 	apiClient := client.NewClient(baseURL, credentials,
 		client.WithMaxParallelRequests(maxParallel),
 		client.WithProactiveRefreshAge(proactiveRefreshAge),
+		client.WithUserAgent(userAgent(p.version, req.TerraformVersion)),
 	)
 	apiClient.DebugLog = func(ctx context.Context, msg string, fields map[string]any) {
 		tflog.Debug(ctx, msg, fields)
@@ -231,6 +232,16 @@ func (p *LucidityProvider) Configure(ctx context.Context, req provider.Configure
 	clients := &LucidityClients{Client: apiClient}
 	resp.DataSourceData = clients
 	resp.ResourceData = clients
+}
+
+// userAgent names the provider and Terraform versions, in the form
+// HashiCorp's own providers use.
+func userAgent(version, terraformVersion string) string {
+	ua := fmt.Sprintf("terraform-provider-lucidity/%s (+https://registry.terraform.io/providers/Devaansh/lucidity)", version)
+	if terraformVersion != "" {
+		ua += " Terraform/" + terraformVersion
+	}
+	return ua
 }
 
 func (p *LucidityProvider) Resources(_ context.Context) []func() resource.Resource {

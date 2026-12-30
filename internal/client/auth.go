@@ -98,6 +98,7 @@ type TokenManager struct {
 	httpClient  *http.Client
 	baseURL     string
 	credentials Credentials
+	userAgent   string // set by NewClient, see WithUserAgent
 
 	// proactiveRefreshAge and retryBaseDelay are configured by the caller
 	// (NewClient) from provider attributes / test overrides, rather than
@@ -277,6 +278,9 @@ func (m *TokenManager) doRefreshOnce(ctx context.Context, reqBody []byte) (int, 
 		return 0, nil, fmt.Errorf("lucidity: building token request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if m.userAgent != "" {
+		req.Header.Set("User-Agent", m.userAgent)
+	}
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
