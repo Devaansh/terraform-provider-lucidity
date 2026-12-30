@@ -106,6 +106,10 @@ func (m *mockUserServer) list(w http.ResponseWriter, r *http.Request) {
 func (m *mockUserServer) invite(w http.ResponseWriter, body []byte) {
 	var in client.UserInvite
 	_ = json.Unmarshal(body, &in)
+	if strings.TrimSpace(in.Name) == "" { // live: refused, admins included
+		writeMockEnvelope(w, http.StatusBadRequest, false, nil, "VALIDATION_ERROR", "name must not be blank")
+		return
+	}
 	taken := m.deleted[strings.ToLower(in.Email)]
 	for _, u := range m.users {
 		taken = taken || strings.EqualFold(u.Email, in.Email)
@@ -248,8 +252,9 @@ resource "lucidity_user" "jane" {
 }
 `
 
+// janeWith is Jane with the given body, which has everything but the name.
 func janeWith(body string) string {
-	return "resource \"lucidity_user\" \"jane\" {\n" + body + "\n}\n"
+	return "resource \"lucidity_user\" \"jane\" {\nname = \"Jane Doe\"\n" + body + "\n}\n"
 }
 
 const noChanges = "No changes."
@@ -310,14 +315,13 @@ func TestUserCLI_PlanWarnsAboutDeletion(t *testing.T) {
 	tf.config("")
 	wantOutput(t, tf.plan(), "Warning: Lucidity user will be deleted", "jane@acme.com will be permanently deleted", "1 to destroy")
 
-	// A new email replaces the user, with the same warning. The new user
-	// must not get the old one's name.
+	// A new email replaces the user, with the same warning.
 	tf.config(janeWith(`
   email            = "janet@acme.com"
   role_assignments = [{ cloud_provider_account_id = "111111111111", role = "Viewer" }]`))
 	wantOutput(t, tf.plan(), "Warning: Lucidity user will be deleted", "Changing the email replaces the user: jane@acme.com", "1 to add, 0 to change, 1 to destroy")
 	wantOutput(t, tf.apply(), "1 added, 0 changed, 1 destroyed")
-	if u := m.only(t); u.Email != "janet@acme.com" || u.Name != "" || !m.deleted["jane@acme.com"] {
+	if u := m.only(t); u.Email != "janet@acme.com" || u.Name != "Jane Doe" || !m.deleted["jane@acme.com"] {
 		t.Fatalf("got %+v, deleted %v", u, m.deleted)
 	}
 
@@ -366,7 +370,7 @@ func TestUserCLI_NameDiffersIsAWarning(t *testing.T) {
 
 	m.set(func() { m.only(t).Name = "Jane Smith" })
 	out := tf.plan()
-	wantOutput(t, out, noChanges, "Warning: User's name differs from Lucidity", `Set name = "Jane Smith" in the configuration, or remove it`)
+	wantOutput(t, out, noChanges, "Warning: User's name differs from Lucidity", `Set name = "Jane Smith" in the configuration.`)
 
 	tf.config(strings.ReplaceAll(janeViewer, "Viewer", "Editor"))
 	out = tf.apply()
@@ -377,11 +381,7 @@ func TestUserCLI_NameDiffersIsAWarning(t *testing.T) {
 
 	tf.config(strings.ReplaceAll(janeViewer, "Jane Doe", "Jane Smith"))
 	rejectOutput(t, tf.plan(), "Warning")
-	tf.config(strings.ReplaceAll(janeViewer, `name             = "Jane Doe"`, ""))
-	rejectOutput(t, tf.plan(), "Warning")
-	m.set(func() { m.only(t).Name = "Jane Jones" })
-	out = tf.apply()
-	rejectOutput(t, out, "User's name differs")
+	tf.apply()
 	if m.sawCall(`PATCH /v1/users/` + m.only(t).UserID + ` {"name"`) {
 		t.Fatalf("a name was sent: %v", m.calls)
 	}
@@ -416,6 +416,17 @@ func TestUserCLI_InvalidConfig(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tf.config(janeWith("email = \"jane@acme.com\"\n" + tc.body))
+			wantOutput(t, tf.run(false, "plan"), tc.want)
+		})
+	}
+
+	// Lucidity refuses an invite without a name, so the plan does.
+	for name, tc := range map[string]struct{ line, want string }{
+		"no name":    {"", `The argument "name" is required`},
+		"blank name": {`name = " "`, "must not be blank"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tf.config(strings.ReplaceAll(janeViewer, `name             = "Jane Doe"`, tc.line))
 			wantOutput(t, tf.run(false, "plan"), tc.want)
 		})
 	}

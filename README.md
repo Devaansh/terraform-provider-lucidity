@@ -633,6 +633,7 @@ data "lucidity_tenants" "all" {}
 
 resource "lucidity_user" "auditor" {
   email = "auditor@acme.com"
+  name  = "Acme Auditor"
 
   role_assignments = [
     for t in data.lucidity_tenants.all.tenants :
@@ -657,8 +658,8 @@ resource "lucidity_user" "auditor" {
 - **Account admin can't be undone** through the API. If someone becomes an
   admin in the dashboard, the plan fails until you set
   `is_account_admin = true` or delete the user.
-- **A name can't be changed** after the invite. If `name` differs from the
-  one in Lucidity, the plan warns and Lucidity's name is kept.
+- **`name` is required and can't be changed** after the invite. If it differs
+  from the one in Lucidity, the plan warns and Lucidity's name is kept.
 - **Access changed in the dashboard** shows in the next plan, and apply
   restores what the configuration says.
 - **A user deactivated in the dashboard** can't be changed or reactivated
@@ -675,6 +676,7 @@ and [user-lifecycle-api.html](docs/api/revamp/user-management/user-lifecycle-api
 |---|---|---|
 | Top-level `roles` (the same roles on every cloud account) | Accepted on invite and update | Not used: Lucidity reports roles per cloud account, so `role_assignments` is the only form that can be compared |
 | Roles per cloud account | A list | One `role` per cloud account, as in the dashboard |
+| Invite without a `name` | Not mentioned | Rejected at plan: the API refuses it with "name must not be blank" (checked live) |
 | User without roles | Allowed | Rejected at plan, as in the dashboard |
 | Status values | `ACTIVE`; removed users as `DISABLED` in one place, `INACTIVE` in another | `ACTIVE` and `INACTIVE`, the only filter values the API accepts (checked live) |
 | Invite after a 5xx or a lost response | Send the same request again | Not sent again. If the user exists it's adopted with a warning; otherwise the error says the outcome is uncertain, and the next apply sorts it out |

@@ -17,6 +17,7 @@ data "lucidity_tenants" "all" {}
 
 resource "lucidity_user" "auditor" {
   email = "auditor@acme.com"
+  name  = "Acme Auditor"
 
   role_assignments = [
     for t in data.lucidity_tenants.all.tenants :
@@ -29,5 +30,6 @@ resource "lucidity_user" "auditor" {
 # revoke admin.
 resource "lucidity_user" "admin" {
   email            = "admin@acme.com"
+  name             = "Acme Admin"
   is_account_admin = true
 }

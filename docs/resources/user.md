@@ -32,6 +32,7 @@ data "lucidity_tenants" "all" {}
 
 resource "lucidity_user" "auditor" {
   email = "auditor@acme.com"
+  name  = "Acme Auditor"
 
   role_assignments = [
     for t in data.lucidity_tenants.all.tenants :
@@ -44,6 +45,7 @@ resource "lucidity_user" "auditor" {
 # revoke admin.
 resource "lucidity_user" "admin" {
   email            = "admin@acme.com"
+  name             = "Acme Admin"
   is_account_admin = true
 }
 ```
@@ -54,11 +56,11 @@ resource "lucidity_user" "admin" {
 ### Required
 
 - `email` (String) Email address the invitation goes to. Changing it replaces the user: the old user is permanently deleted (that email can't be invited again) and the new email is invited. Case-only changes are ignored.
+- `name` (String) Full name, set when the user is invited. The API can't change it afterwards: if it differs from the name in Lucidity, the plan warns and Lucidity's name is kept.
 
 ### Optional
 
 - `is_account_admin` (Boolean) Defaults to false. true makes the user an account admin, with every permission on every cloud account, so role_assignments must be unset. The API can't revoke admin, so changing true back to false fails at plan.
-- `name` (String) Full name, set when the user is invited. The API can't change it afterwards: if it differs from the name in Lucidity, the plan warns and Lucidity's name is kept. Unset: whatever Lucidity records.
 - `role_assignments` (Attributes Set) The user's role on each cloud account. This is the complete set: the user has no access to a cloud account left out. Required, with at least one entry, unless is_account_admin = true. (see [below for nested schema](#nestedatt--role_assignments))
 
 ### Read-Only

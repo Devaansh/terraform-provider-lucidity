@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -109,11 +110,12 @@ func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 				},
 			},
 			"name": schema.StringAttribute{
-				Optional: true,
-				Computed: true,
+				Required: true, // live: an invite without one is refused, "must not be blank"
 				Description: "Full name, set when the user is invited. The API can't change it afterwards: if it differs from the name in Lucidity, " +
-					"the plan warns and Lucidity's name is kept. Unset: whatever Lucidity records.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+					"the plan warns and Lucidity's name is kept.",
+				Validators: []validator.String{
+					stringvalidator.RegexMatches(regexp.MustCompile(`\S`), "must not be blank"),
+				},
 			},
 			"role_assignments": schema.SetNestedAttribute{
 				Optional: true,
@@ -234,9 +236,9 @@ func (r *userResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 		if !plan.Name.IsUnknown() {
 			detail := fmt.Sprintf("Lucidity has %s as %q and can't change a user's name, so name = %q is ignored.", state.Email.ValueString(), state.Name.ValueString(), plan.Name.ValueString())
 			if state.Name.ValueString() == "" {
-				detail += " Remove name from the configuration."
+				detail += " The warning stays until Lucidity has a name for this user."
 			} else {
-				detail += fmt.Sprintf(" Set name = %q in the configuration, or remove it.", state.Name.ValueString())
+				detail += fmt.Sprintf(" Set name = %q in the configuration.", state.Name.ValueString())
 			}
 			resp.Diagnostics.AddAttributeWarning(path.Root("name"), "User's name differs from Lucidity", detail)
 		}
@@ -329,7 +331,7 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 
 	u, err := r.client.InviteUser(ctx, client.UserInvite{
 		Email:           email,
-		Name:            plan.Name.ValueString(), // "" when unset or unknown: not sent
+		Name:            plan.Name.ValueString(),
 		RoleAssignments: assignments,
 		IsAccountAdmin:  plan.IsAccountAdmin.ValueBool(),
 	})
@@ -378,9 +380,6 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 	plan.Status = types.StringValue(u.Status)
 	if u.Status == "" {
 		plan.Status = types.StringValue(client.UserStatusActive)
-	}
-	if plan.Name.IsUnknown() {
-		plan.Name = types.StringValue(u.Name)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -485,8 +484,7 @@ func assignmentsToSet(ctx context.Context, api []client.RoleAssignment, prior ty
 		}
 		// More than one role can't be written in the configuration, so show
 		// them all: the plan then sets the configured one.
-		// TODO(api): confirm live that Editor comes back alone, not with
-		// Viewer, which would show here as a difference on every plan.
+		// Confirmed live: Editor comes back alone, without Viewer.
 		roles := append([]string(nil), a.Roles...)
 		sort.Strings(roles)
 		obj, d := types.ObjectValue(userRoleAssignmentType.AttrTypes, map[string]attr.Value{
