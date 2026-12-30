@@ -101,6 +101,27 @@ func parseErrorBody(status int, body []byte) error {
 	}
 }
 
+// failureIn2xx returns the error in a 2xx answer whose envelope says
+// success:false, or nil for a real success (including bare, unwrapped and
+// empty bodies). The body itself is never quoted: a 2xx body can hold a
+// secret, such as a new credential.
+func failureIn2xx(status int, body []byte) error {
+	var probe struct {
+		Success   *bool           `json:"success"`
+		Error     json.RawMessage `json:"error"`
+		RequestID string          `json:"requestId"`
+	}
+	if err := json.Unmarshal(body, &probe); err != nil || probe.Success == nil || *probe.Success {
+		return nil
+	}
+	apiErr := &APIError{HTTPStatus: status, Code: "UNKNOWN", Message: "Lucidity reported a failure without saying why", RequestID: probe.RequestID}
+	var e envelopeError
+	if err := json.Unmarshal(probe.Error, &e); err == nil && (e.Code != "" || e.Message != "") {
+		apiErr.Code, apiErr.Message, apiErr.Details = e.Code, e.Message, detailsText(e.Details)
+	}
+	return apiErr
+}
+
 // cloudAccountValidationErrorSubstring is the confirmed (live-tested
 // 2026-09-06) wording Lucidity uses for the "cloud account could not be
 // validated" 401, distinct from a bad/expired access token even though both
@@ -345,6 +366,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 		case status >= 400:
 			return parseErrorBody(status, respBody) // never auto-retry 4xx
 		default:
+			if err := failureIn2xx(status, respBody); err != nil {
+				return err
+			}
 			return decodeEnvelope(respBody, out)
 		}
 	}

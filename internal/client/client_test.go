@@ -394,3 +394,43 @@ func TestClient_401AfterLoginForServiceAccount(t *testing.T) {
 		t.Errorf("message must not blame the secret: %s", err)
 	}
 }
+
+// A 2xx answer that says success:false is a failure. Treating it as success
+// would decode an empty payload into the caller's struct.
+func TestClient_SuccessFalseOn2xxIsAnError(t *testing.T) {
+	var refreshCalls int32
+	srv := newMockServer(t, &refreshCalls, func(w http.ResponseWriter, r *http.Request) {
+		writeEnvelope(w, http.StatusOK, false, nil, &envelopeError{Code: "CONFLICT", Message: "not applied"}, "req-9")
+	})
+	defer srv.Close()
+	c := NewClient(srv.URL, Credentials{RefreshToken: "x"}, WithHTTPClient(srv.Client()))
+
+	for name, out := range map[string]any{"with a result": &protectedResult{}, "result discarded": nil} {
+		t.Run(name, func(t *testing.T) {
+			err := c.Do(context.Background(), http.MethodGet, protectedPath, nil, out)
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Code != "CONFLICT" || apiErr.Message != "not applied" || apiErr.RequestID != "req-9" {
+				t.Fatalf("got %v, want an APIError with code, message and requestId", err)
+			}
+			if IsOutcomeUnknown(context.Background(), err) {
+				t.Fatal("success:false is a definite failure")
+			}
+		})
+	}
+}
+
+// failureIn2xx never quotes the body, which can hold a secret, and still
+// catches a failure whose error is missing or in an unexpected form.
+func TestFailureIn2xx(t *testing.T) {
+	for _, body := range []string{`{"success":false,"data":{"clientSecret":"s3cret"},"requestId":"r"}`, `{"success":false,"error":"s3cret","requestId":"r"}`} {
+		err := failureIn2xx(http.StatusOK, []byte(body))
+		if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "requestId=r") {
+			t.Errorf("%s: got %v", body, err)
+		}
+	}
+	for _, body := range []string{``, `{"id":"bare"}`, `[1]`, `{"success":true}`, `{"success":null}`} {
+		if err := failureIn2xx(http.StatusOK, []byte(body)); err != nil {
+			t.Errorf("%q: got %v, want nil", body, err)
+		}
+	}
+}

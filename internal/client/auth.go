@@ -254,6 +254,9 @@ func (m *TokenManager) doRefresh(ctx context.Context) (string, error) {
 		case status == http.StatusUnauthorized:
 			return "", AuthError{ServiceAccount: m.credentials.IsServiceAccount()}
 		case status == http.StatusOK:
+			if err := failureIn2xx(status, respBody); err != nil {
+				return "", err
+			}
 			return parseRefreshResponse(respBody)
 		case status >= 500 && attempt < maxRetryAttempts-1:
 			select {
