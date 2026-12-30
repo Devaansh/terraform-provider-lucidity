@@ -3,12 +3,12 @@
 page_title: "lucidity_roles Data Source - lucidity"
 subcategory: ""
 description: |-
-  Lists the roles users can be granted on the caller's Lucidity account. Account admin is not a role: it bypasses role checks entirely. Needs a user's refresh token: Lucidity refuses service accounts.
+  Lists the roles users can be granted on the caller's Lucidity account. Account admin is not a role: it bypasses role checks entirely. Needs an account admin's refresh token.
 ---
 
 # lucidity_roles (Data Source)
 
-Lists the roles users can be granted on the caller's Lucidity account. Account admin is not a role: it bypasses role checks entirely. Needs a user's refresh token: Lucidity refuses service accounts.
+Lists the roles users can be granted on the caller's Lucidity account. Account admin is not a role: it bypasses role checks entirely. Needs an account admin's refresh token.
 
 ## Example Usage
 

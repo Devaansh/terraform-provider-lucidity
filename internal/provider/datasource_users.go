@@ -71,7 +71,7 @@ func (d *usersDataSource) Configure(_ context.Context, req datasource.ConfigureR
 
 func (d *usersDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs a user's refresh token: Lucidity refuses service accounts.",
+		Description: "Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs an account admin's refresh token.",
 		Attributes: map[string]schema.Attribute{
 			"tenant_id": tenantIDDataSourceAttribute(),
 			"email":     schema.StringAttribute{Optional: true, Description: "Only users whose email contains this text (case-insensitive)."},
@@ -121,7 +121,7 @@ func (d *usersDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 		Status: state.Status.ValueString(),
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Unable to list Lucidity users", err.Error())
+		userError(&resp.Diagnostics, "Unable to list Lucidity users", err)
 		return
 	}
 	state.Users = make([]userModel, 0, len(users))

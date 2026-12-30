@@ -37,6 +37,7 @@ type mockUserServer struct {
 	patchStatus  int    // answer the next PATCH with this status after applying it
 	rejectPatch  bool   // answer PATCH 400 without applying it
 	conflictDel  int    // DELETEs answered 409 even when inactive
+	notAdmin     bool   // everything answers 403, as it does for a non-admin's token
 }
 
 func newMockUserServer(t *testing.T) (*client.Client, *mockUserServer) {
@@ -47,10 +48,22 @@ func newMockUserServer(t *testing.T) (*client.Client, *mockUserServer) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "mock-access-token"})
 	})
+	refused := func(w http.ResponseWriter) bool {
+		if m.notAdmin {
+			writeMockEnvelope(w, http.StatusForbidden, false, nil, "FORBIDDEN", "The user is not authorized to access this resource")
+		}
+		return m.notAdmin
+	}
+	for _, p := range []string{"/v1/roles", "/v1/service-accounts"} {
+		mux.HandleFunc(p, func(w http.ResponseWriter, _ *http.Request) { refused(w) })
+	}
 	mux.HandleFunc("/v1/users", func(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		body := m.record(r)
+		if refused(w) {
+			return
+		}
 		switch r.Method {
 		case http.MethodGet:
 			m.list(w, r)
@@ -62,6 +75,9 @@ func newMockUserServer(t *testing.T) (*client.Client, *mockUserServer) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		body := m.record(r)
+		if refused(w) {
+			return
+		}
 		u, ok := m.users[strings.TrimPrefix(r.URL.Path, "/v1/users/")]
 		if !ok {
 			writeMockEnvelope(w, http.StatusNotFound, false, nil, "NOT_FOUND", "User not found")
@@ -667,6 +683,31 @@ func TestUserCreate_403ExplainsAdminToken(t *testing.T) {
 	tf := newTFCLI(t, c, &m.mu)
 	tf.config(janeViewer)
 	wantOutput(t, tf.run(false, "apply", "-auto-approve"), "Unable to invite Lucidity user", "account admin's refresh token")
+}
+
+// Live: a non-admin can't even list users, roles or service accounts, or
+// read a user. The plan fails, says whose token to use, and loses nothing.
+func TestUserCLI_NonAdminTokenCanOnlyFail(t *testing.T) {
+	c, m := newMockUserServer(t)
+	tf := newTFCLI(t, c, &m.mu)
+	tf.config(janeViewer)
+	tf.apply()
+	m.set(func() { m.notAdmin = true })
+	const hint = "account admin's refresh token"
+	wantOutput(t, tf.run(false, "plan"), "Unable to read Lucidity user", hint)
+	wantOutput(t, tf.run(false, "destroy", "-auto-approve"), "Unable to read Lucidity user", hint)
+	m.set(func() { m.notAdmin = false })
+	wantOutput(t, tf.plan(), noChanges)
+
+	m.set(func() { m.notAdmin = true })
+	for ds, want := range map[string]string{
+		"lucidity_users":            "Unable to list Lucidity users",
+		"lucidity_roles":            "Unable to list Lucidity roles",
+		"lucidity_service_accounts": "Unable to list Lucidity service accounts",
+	} {
+		tf.config(`data "` + ds + `" "x" {}`)
+		wantOutput(t, tf.run(false, "plan", "-refresh=false"), want, hint)
+	}
 }
 
 // Terraform re-validates at apply, so this is a backstop: Create and Update

@@ -269,7 +269,7 @@ func deactivatedDetail(m userResourceModel) string {
 func userError(diags *diag.Diagnostics, summary string, err error) {
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) && apiErr.HTTPStatus == http.StatusForbidden {
-		diags.AddError(summary, fmt.Sprintf("%s. Only account admins can invite, change or delete users, and nobody can change their own user: run the provider with another account admin's refresh token, not a service account's client credentials.", apiErr.Error()))
+		diags.AddError(summary, fmt.Sprintf("%s. Only account admins can list, invite, change or delete users, and nobody can change their own user: run the provider with another account admin's refresh token, not a service account's client credentials.", apiErr.Error()))
 		return
 	}
 	diags.AddError(summary, err.Error())
@@ -400,7 +400,7 @@ func (r *userResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 			resp.State.RemoveResource(ctx)
 			return
 		}
-		resp.Diagnostics.AddError("Unable to read Lucidity user", err.Error())
+		userError(&resp.Diagnostics, "Unable to read Lucidity user", err)
 		return
 	}
 

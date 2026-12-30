@@ -244,7 +244,7 @@ func (r *serviceAccountCredentialResource) Read(ctx context.Context, req resourc
 			resp.State.RemoveResource(ctx)
 			return
 		}
-		resp.Diagnostics.AddError("Unable to read Lucidity service account credentials", err.Error())
+		serviceAccountError(&resp.Diagnostics, "Unable to read Lucidity service account credentials", err)
 		return
 	}
 	var found *client.ServiceAccountCredential

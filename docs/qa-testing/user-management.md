@@ -46,7 +46,7 @@ them, and reusing a deleted name, behaved as recorded below for t1.
 | U1.4 | A filter that matches nobody | Empty list, no error | Pass | 2026-12-30 | Live |
 | U1.5 | More than 100 users (if the account has them) | All of them returned | Not run | | Account too small |
 | U1.6 | `lucidity_roles` | Viewer and Editor, with their permissions and `new_user_default`, matching the dashboard | Pass | 2026-12-30 | Live: Viewer (the default) and Editor; not compared with the dashboard |
-| U1.7 | U1.1 and U1.6 as a service account, with and without `tenant_id` | Same results as the admin, or a readable 403; record which | Pass | 2026-12-30 | Live: a readable 403 for both lists, as Viewer and as Editor, with and without `tenant_id`. The API docs say both are open to any authenticated caller: a question for engineering |
+| U1.7 | U1.1 and U1.6 as a service account, with and without `tenant_id` | Same results as the admin, or a readable 403; record which | Pass | 2026-12-30 | Live: a readable 403 for both lists, as Viewer and as Editor, with and without `tenant_id`. A Viewer user gets it too. The API docs say both are open to any authenticated caller: a question for engineering |
 
 ## U2. Service account
 
@@ -61,7 +61,7 @@ them, and reusing a deleted name, behaved as recorded below for t1.
 | U2.7 | Create or rename to a name already in use (different case) | Clear "name already in use" error with the existing ID and the import command; nothing created | Pass | 2026-12-29 | Live, create with different case |
 | U2.8 | Create with a `permissions` key that isn't a tenant ID (e.g. the AWS account ID alone), then with an unknown role name; then correct `permissions` and apply | Create: the apply warns "not fully set up" with Lucidity's reason (record it). Correcting it: an in-place update, same `id`, never a replace | Pass | 2026-12-29 | Live: warns with "All tenants must belong to the service account's account"; corrected in place, same `id`. Unknown role: "Valid roles: Viewer, Editor" |
 | U2.9 | Change roles in the dashboard, then `plan` | Plan shows them changing back, in place | Pass | 2026-12-29 | Live, roles changed through the API: shown as drift, in place |
-| U2.10 | Create as a non-admin user, and as a service account | Readable 403 that says only account admins can manage service accounts | Partial | 2026-12-29 | Live as a service account: readable 403. Non-admin user not run |
+| U2.10 | Create as a non-admin user, and as a service account | Readable 403 that says only account admins can manage service accounts | Pass | 2026-12-30 | Live, both (the user has Viewer): readable 403, nothing created. Listing service accounts is refused too |
 | U2.11 | Destroy a service account | Deleted in Lucidity; its credentials stop working; creating the same name again fails | Pass | 2026-12-29 | Live. Reusing the name gets a 409 "already exists"; after a fix, the error says deleted names can't be reused |
 | U2.12 | Import by ID | Next plan clean (or shows only `description` if it differs) | Pass | 2026-12-30 | Live; repeated 2026-12-30 |
 | U2.13 | `lucidity_service_accounts` | Lists every service account, matching the dashboard | Pass | 2026-12-29 | Live; not compared with the dashboard |
@@ -81,7 +81,7 @@ them, and reusing a deleted name, behaved as recorded below for t1.
 
 | ID | Test case | Expected result | Status | Date | Notes / evidence |
 |---|---|---|---|---|---|
-| U4.1 | Invite with Viewer on account A | Created; invitation email arrives; dashboard shows Viewer on A only; `id` is a UUID | Partial | 2026-12-30 | Live: created, Viewer on A. Invitation email and dashboard not checked |
+| U4.1 | Invite with Viewer on account A | Created; invitation email arrives; dashboard shows Viewer on A only; `id` is a UUID | Pass | 2026-12-30 | Live: created, Viewer on A; invitation email received. Dashboard not checked |
 | U4.2 | `plan` right after U4.1 | "No changes" | Pass | 2026-12-30 | Live |
 | U4.3 | Invite with `role = "viewer"` (lower case); then without a `name` | Created as Viewer, next plan clean. No name: fails at plan | Pass | 2026-12-30 | Live. Without a `name` Lucidity refused the invite at apply; `name` is now required, and a missing or blank one fails at plan |
 | U4.4 | Change A from Viewer to Editor; then add Viewer on account B; then remove B | In place each time; dashboard matches; next plan clean | Partial | 2026-12-30 | Live: Viewer to Editor and back, in place, plans clean. Editor comes back alone. Account B not available |
@@ -96,5 +96,5 @@ them, and reusing a deleted name, behaved as recorded below for t1.
 | U4.13 | Change `email` | Plan warns that the old user will be permanently deleted; one apply deletes it and invites the new email | Pass | 2026-12-30 | Live |
 | U4.14 | Remove a user's block, then `terraform destroy` for the rest | Plan warns for each user; deactivated, then deleted; gone from the dashboard and `lucidity_users` | Pass | 2026-12-30 | Live, by removing blocks, also for a deactivated user |
 | U4.15 | Invite a deleted user's email again | "Email can't be invited" error | Pass | 2026-12-30 | Live |
-| U4.16 | As a non-admin user, and as a service account: invite; as an admin: change your own user | Readable 403s explaining that another account admin's token is needed | Partial | 2026-12-30 | Live as a service account: readable 403. Non-admin user and changing your own user not run |
+| U4.16 | As a non-admin user, and as a service account: invite; as an admin: change your own user | Readable 403s explaining that another account admin's token is needed | Partial | 2026-12-30 | Live as a service account and as a Viewer user: readable 403. The user can't delete an existing user either; the state is kept. Changing your own user not run |
 | U4.17 | Import by user ID, and by email | Both work; next plan clean | Pass | 2026-12-30 | Live, both |

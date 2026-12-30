@@ -199,7 +199,7 @@ func serviceAccountError(diags *diag.Diagnostics, summary string, err error) {
 func serviceAccountErrorDetail(err error) string {
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) && apiErr.HTTPStatus == http.StatusForbidden {
-		return fmt.Sprintf("%s. Only account admins can create or change service accounts and their credentials: run the provider with an admin user's refresh token, not a service account's client credentials.", apiErr.Error())
+		return fmt.Sprintf("%s. Only account admins can list, create or change service accounts and their credentials: run the provider with an account admin's refresh token, not a service account's client credentials.", apiErr.Error())
 	}
 	return err.Error()
 }
@@ -340,12 +340,12 @@ func (r *serviceAccountResource) Read(ctx context.Context, req resource.ReadRequ
 			resp.State.RemoveResource(ctx)
 			return
 		}
-		resp.Diagnostics.AddError("Unable to read Lucidity service account", err.Error())
+		serviceAccountError(&resp.Diagnostics, "Unable to read Lucidity service account", err)
 		return
 	}
 	perms, err := r.client.GetServiceAccountPermissions(ctx, id)
 	if err != nil {
-		resp.Diagnostics.AddError("Unable to read Lucidity service account permissions", err.Error())
+		serviceAccountError(&resp.Diagnostics, "Unable to read Lucidity service account permissions", err)
 		return
 	}
 

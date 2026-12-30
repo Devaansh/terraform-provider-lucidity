@@ -3,12 +3,12 @@
 page_title: "lucidity_users Data Source - lucidity"
 subcategory: ""
 description: |-
-  Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs a user's refresh token: Lucidity refuses service accounts.
+  Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs an account admin's refresh token.
 ---
 
 # lucidity_users (Data Source)
 
-Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs a user's refresh token: Lucidity refuses service accounts.
+Lists the users on the caller's Lucidity account, optionally filtered. Lucidity staff accounts are not listed. Needs an account admin's refresh token.
 
 ## Example Usage
 

@@ -90,7 +90,7 @@ func (d *serviceAccountsDataSource) Read(ctx context.Context, req datasource.Rea
 	}
 	accounts, err := d.client.ListServiceAccounts(withTenant(ctx, tenantID))
 	if err != nil {
-		resp.Diagnostics.AddError("Unable to list Lucidity service accounts", err.Error())
+		serviceAccountError(&resp.Diagnostics, "Unable to list Lucidity service accounts", err)
 		return
 	}
 	state := serviceAccountsDataSourceModel{TenantID: tenantID, ServiceAccounts: make([]serviceAccountListItem, 0, len(accounts))}

@@ -451,7 +451,7 @@ func TestServiceAccountCreate_403ExplainsAdminToken(t *testing.T) {
 	c, m := newMockSAServer(t)
 	m.forbidden = true
 	resp := createSA(t, &serviceAccountResource{client: c}, serviceAccountValue(nil))
-	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "admin user's refresh token") {
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "account admin's refresh token") {
 		t.Fatalf("got %+v", resp.Diagnostics)
 	}
 }

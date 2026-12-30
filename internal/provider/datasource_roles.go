@@ -62,7 +62,7 @@ func (d *rolesDataSource) Configure(_ context.Context, req datasource.ConfigureR
 
 func (d *rolesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Lists the roles users can be granted on the caller's Lucidity account. Account admin is not a role: it bypasses role checks entirely. Needs a user's refresh token: Lucidity refuses service accounts.",
+		Description: "Lists the roles users can be granted on the caller's Lucidity account. Account admin is not a role: it bypasses role checks entirely. Needs an account admin's refresh token.",
 		Attributes: map[string]schema.Attribute{
 			"tenant_id": tenantIDDataSourceAttribute(),
 			"roles": schema.ListNestedAttribute{
@@ -97,7 +97,7 @@ func (d *rolesDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	}
 	roles, err := d.client.ListRoles(withTenant(ctx, tenantID))
 	if err != nil {
-		resp.Diagnostics.AddError("Unable to list Lucidity roles", err.Error())
+		userError(&resp.Diagnostics, "Unable to list Lucidity roles", err)
 		return
 	}
 	state := rolesDataSourceModel{TenantID: tenantID, Roles: make([]roleModel, 0, len(roles))}
