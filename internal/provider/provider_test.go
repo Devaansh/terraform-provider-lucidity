@@ -375,30 +375,42 @@ func TestUserAgent(t *testing.T) {
 	}
 }
 
-// A setting that isn't known until apply must stop the plan. Reading it as
-// unset would silently use the LUCIDITY_* environment variables, possibly a
-// different account's credentials.
-func TestProviderRPC_Configure_RejectsUnknownSettings(t *testing.T) {
-	t.Setenv("LUCIDITY_REFRESH_TOKEN", "someone-elses-token")
-	t.Setenv("LUCIDITY_CLIENT_ID", "")
-	t.Setenv("LUCIDITY_CLIENT_SECRET", "")
+// As in v0.1.x, a credential that isn't known until apply doesn't stop the
+// plan when the environment has one: both belong to the customer's one
+// Lucidity account. Without one, the error names the setting.
+func TestProviderRPC_Configure_UnknownCredential(t *testing.T) {
+	configure := func(t *testing.T, attr string) []*tfprotov6.Diagnostic {
+		t.Helper()
+		set := map[string]tftypes.Value{"lucidity_dashboard_url": strVal(testLucidityDashboardURL)}
+		set[attr] = tftypes.NewValue(tftypes.String, tftypes.UnknownValue)
+		resp, err := newTestProviderServer(t).ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: configValue(t, set)})
+		if err != nil {
+			t.Fatalf("ConfigureProvider: %v", err)
+		}
+		return resp.Diagnostics
+	}
 	for _, attr := range []string{
 		"refresh_token", "refresh_token_file", "refresh_token_command",
 		"client_id", "client_secret", "client_secret_file", "client_secret_command",
-		"lucidity_dashboard_url",
 	} {
 		t.Run(attr, func(t *testing.T) {
-			set := map[string]tftypes.Value{"lucidity_dashboard_url": strVal(testLucidityDashboardURL)}
-			set[attr] = tftypes.NewValue(tftypes.String, tftypes.UnknownValue)
-			resp, err := newTestProviderServer(t).ConfigureProvider(context.Background(), &tfprotov6.ConfigureProviderRequest{Config: configValue(t, set)})
-			if err != nil {
-				t.Fatalf("ConfigureProvider: %v", err)
+			clearCredentialEnv(t)
+			if d := configure(t, attr); len(d) != 1 || !strings.Contains(d[0].Detail, attr+" is not known until apply") {
+				t.Fatalf("without the environment: got %+v, want one error naming %s", d, attr)
 			}
-			if len(resp.Diagnostics) != 1 || !strings.Contains(resp.Diagnostics[0].Detail, attr+" is not known until apply") {
-				t.Fatalf("got %+v, want one error naming %s", resp.Diagnostics, attr)
+			t.Setenv("LUCIDITY_REFRESH_TOKEN", "env-token")
+			if d := configure(t, attr); len(d) != 0 {
+				t.Fatalf("with the environment: got %+v, want none", d)
 			}
 		})
 	}
+	t.Run("lucidity_dashboard_url", func(t *testing.T) {
+		clearCredentialEnv(t)
+		t.Setenv("LUCIDITY_REFRESH_TOKEN", "env-token")
+		if d := configure(t, "lucidity_dashboard_url"); len(d) != 1 || !strings.Contains(d[0].Detail, "lucidity_dashboard_url is not known until apply") {
+			t.Fatalf("got %+v", d)
+		}
+	})
 }
 
 // The two tuning settings fall back to their defaults while unknown.

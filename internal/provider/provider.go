@@ -179,28 +179,9 @@ func (p *LucidityProvider) Configure(ctx context.Context, req provider.Configure
 		return
 	}
 
-	// Anything unknown reads as unset, which would silently fall back to the
-	// LUCIDITY_* environment variables: possibly another account's
-	// credentials. Stop instead.
-	for _, a := range []struct {
-		name  string
-		value types.String
-	}{
-		{"refresh_token", data.RefreshToken},
-		{"refresh_token_file", data.RefreshTokenFile},
-		{"refresh_token_command", data.RefreshTokenCommand},
-		{"client_id", data.ClientID},
-		{"client_secret", data.ClientSecret},
-		{"client_secret_file", data.ClientSecretFile},
-		{"client_secret_command", data.ClientSecretCommand},
-		{"lucidity_dashboard_url", data.LucidityDashboardURL},
-	} {
-		if a.value.IsUnknown() {
-			resp.Diagnostics.AddAttributeError(path.Root(a.name), "Provider setting not known yet",
-				a.name+" is not known until apply. Set it from a value known at plan time: a variable, a file, a command or an environment variable.")
-		}
-	}
-	if resp.Diagnostics.HasError() {
+	if data.LucidityDashboardURL.IsUnknown() {
+		resp.Diagnostics.AddAttributeError(path.Root("lucidity_dashboard_url"), "Dashboard URL not known yet",
+			"lucidity_dashboard_url is not known until apply. Set it from a value known at plan time, such as a variable.")
 		return
 	}
 
@@ -214,7 +195,26 @@ func (p *LucidityProvider) Configure(ctx context.Context, req provider.Configure
 		ClientSecretCommand: data.ClientSecretCommand.ValueString(),
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Unable to resolve Lucidity credentials", err.Error())
+		detail := err.Error()
+		// An unknown setting reads as unset, so the environment variables are
+		// used until apply. If they don't help, unset isn't the real cause.
+		for _, a := range []struct {
+			name  string
+			value types.String
+		}{
+			{"refresh_token", data.RefreshToken},
+			{"refresh_token_file", data.RefreshTokenFile},
+			{"refresh_token_command", data.RefreshTokenCommand},
+			{"client_id", data.ClientID},
+			{"client_secret", data.ClientSecret},
+			{"client_secret_file", data.ClientSecretFile},
+			{"client_secret_command", data.ClientSecretCommand},
+		} {
+			if a.value.IsUnknown() {
+				detail += fmt.Sprintf("\n\n%s is not known until apply, so the plan can't use it. Set it from a value known at plan time, or set the environment variable as well.", a.name)
+			}
+		}
+		resp.Diagnostics.AddError("Unable to resolve Lucidity credentials", detail)
 		return
 	}
 

@@ -1,8 +1,13 @@
 package provider
 
 import (
+	"encoding/json"
 	"fmt"
-	"regexp"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"sync"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -166,12 +171,36 @@ resource "lucidity_service_account" "ci" {
 	}
 }
 
-// A credential computed by another resource stops the plan, instead of
-// falling back to the environment's credentials.
-func TestHarness_UnknownCredentialStopsThePlan(t *testing.T) {
-	c, m := newMockSAServer(t)
-	factories := mockFactories(t, c)
-	t.Setenv("LUCIDITY_REFRESH_TOKEN", "someone-elses-token")
+// A refresh token computed by another resource, with one in the environment
+// too: the plan uses the environment's and the apply the configured one, as
+// in v0.1.x.
+func TestHarness_UnknownCredentialUsesTheEnvironmentUntilApply(t *testing.T) {
+	c, _ := newMockSAServer(t)
+	target, err := url.Parse(c.BaseURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var mu sync.Mutex
+	var tokens []string // refresh tokens exchanged, in order, without repeats
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/oauth2/token" {
+			var body struct{ RefreshToken string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			if len(tokens) == 0 || tokens[len(tokens)-1] != body.RefreshToken {
+				tokens = append(tokens, body.RefreshToken)
+			}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "mock-access-token"})
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	factories := mockFactories(t, client.NewClient(srv.URL, client.Credentials{RefreshToken: "unused"}))
+	t.Setenv("LUCIDITY_REFRESH_TOKEN", "env-token")
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: factories,
 		Steps: []resource.TestStep{{
@@ -183,14 +212,17 @@ provider "lucidity" {
   refresh_token          = terraform_data.token.id
   lucidity_dashboard_url = "https://www.web.lucidity.dev/dashboard"
 }
+data "lucidity_service_accounts" "all" {}
 resource "lucidity_service_account" "ci" {
   name = "ci-pipeline"
 }
 `,
-			ExpectError: regexp.MustCompile(`refresh_token is not known until apply`),
+			Check: resource.TestCheckResourceAttrSet("lucidity_service_account.ci", "id"),
 		}},
 	})
-	if len(m.calls) != 0 {
-		t.Fatalf("the API was called with the environment's credentials: %v", m.calls)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(tokens) != 2 || tokens[0] != "env-token" || tokens[1] == "" {
+		t.Fatalf("got tokens %q, want env-token for the plan, then the configured one", tokens)
 	}
 }
